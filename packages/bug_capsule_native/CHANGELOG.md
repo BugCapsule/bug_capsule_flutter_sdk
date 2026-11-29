@@ -1,3 +1,7 @@
+## Unreleased
+
+- Update the iOS SDK dependency to 0.4.2, which preserves pending crash reports when the SDK closes early.
+
 ## 0.1.0
 
 - Stable release for BugCapsule 0.4.1.
