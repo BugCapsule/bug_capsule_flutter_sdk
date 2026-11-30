@@ -68,6 +68,10 @@ launching anything. Cross-runtime replay is not implemented.
 * The replay server binds **127.0.0.1** on a random port (`--lan` binds the
   LAN for physical devices). Android emulators reach it through
   `adb reverse` (removed on exit); simulators and browsers use loopback.
+  For `flutter` on Android the CLI checks the rule is listed before the
+  first attempt; when it cannot be set, the run is recorded `inconclusive`
+  with `transport.unreachable`, and the CLI warns when its adb restarted the
+  adb server (two adb versions: each `flutter run` would drop the rule).
 * Each attempt gets a new random **token** in its base URL
   (`http://127.0.0.1:<port>/a/<token>`) and a new **attemptId**. Only the
   armed attempt is answered; other tokens get 404.

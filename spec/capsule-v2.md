@@ -320,6 +320,7 @@ reports add reason codes derived from divergence types:
 | `interaction.unrestored` | `*.unrestored` |
 | `failure.different` | a crash capsule's replay where the app died of another crash type, or a crash replaced the recorded failure (attempt invalid) |
 | `failure.different_frame` | a crash capsule's replay where the same crash happened in another in-app frame (still `reproduced`) |
+| `transport.unreachable` | an `error` attempt whose app could not reach the CLI replay server: a message starting `could not load capsule:` with a socket error (refused, timed out, no route, unreachable, reset), or a CLI message starting `replay server unreachable: ` (Android `adb reverse` preflight failed, or the app's stdout hint ended the attempt). The run is `inconclusive` |
 
 ### 8.1 Crash capsules
 

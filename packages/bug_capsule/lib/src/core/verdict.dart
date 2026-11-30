@@ -103,6 +103,43 @@ abstract final class DivergencePolicy {
   }
 }
 
+/// The replay transport failed: the app under test could not reach the CLI's
+/// replay server (capsule-v2 §8 `transport.unreachable`).
+abstract final class ReplayTransport {
+  static const unreachableCode = 'transport.unreachable';
+
+  /// Starts the message of an error report the CLI builds when it knows the
+  /// device cannot reach the replay server (preflight, or the app's hint).
+  static const unreachablePrefix = 'replay server unreachable: ';
+
+  /// Starts the message of the report an app sends when it cannot download
+  /// the settings or capsule (every Flutter SDK since 0.2).
+  static const sdkLoadPrefix = 'could not load capsule:';
+
+  static const _socketErrors = [
+    'socketexception',
+    'connection refused',
+    'timed out',
+    'no route to host',
+    'unreachable',
+    'connection reset',
+  ];
+
+  /// True for an error message that says the device could not reach the
+  /// replay server: one the CLI built with [unreachablePrefix], or the app's
+  /// [sdkLoadPrefix] report with a socket error (not an HTTP status or a
+  /// capsule decoding error). Matching the SDK's own text lets the CLI
+  /// classify apps built with SDKs that predate this code.
+  static bool isUnreachable(String? message) {
+    if (message == null) return false;
+    if (message.startsWith(unreachablePrefix)) return true;
+    final i = message.indexOf(sdkLoadPrefix);
+    if (i < 0) return false;
+    final cause = message.substring(i + sdkLoadPrefix.length).toLowerCase();
+    return _socketErrors.any(cause.contains);
+  }
+}
+
 class AttemptAssessment {
   const AttemptAssessment(
     this.report,
@@ -117,8 +154,8 @@ class AttemptAssessment {
   /// Why an attempt is invalid (empty otherwise).
   final List<String> reasons;
 
-  /// Machine-readable codes for [reasons] that concern interaction
-  /// dependencies (capsule-v2 §8), e.g. `interaction.missing`.
+  /// Machine-readable codes for [reasons] (capsule-v2 §8), e.g.
+  /// `interaction.missing` or `transport.unreachable`.
   final List<String> reasonCodes;
 }
 
@@ -154,6 +191,9 @@ AttemptAssessment assessAttempt(ReplayReport r) {
       reasons.add('capsule has no failure assertion');
     case ReplayOutcome.error:
       reasons.add('replay error: ${r.message ?? 'unknown'}');
+      if (ReplayTransport.isUnreachable(r.message)) {
+        codes.add(ReplayTransport.unreachableCode);
+      }
     case ReplayOutcome.notReproduced:
       if (r.expectedSignature == null) {
         reasons.add('no expected failure to check');
@@ -211,7 +251,7 @@ class RunEvaluation {
   /// Why the verdict is not a clean success (deduplicated).
   final List<String> reasons;
 
-  /// Interaction reason codes over all attempts (capsule-v2 §8), sorted.
+  /// Reason codes over all attempts (capsule-v2 §8), sorted.
   final List<String> reasonCodes;
 
   int get completedAttempts => attempts.length;

@@ -27,10 +27,19 @@ class ArmedAttempt {
   /// The settings served to the app (with [attemptId]).
   final ReplaySettings settings;
   final Completer<ReplayReport> _report = Completer();
+  final Completer<String> _unreachable = Completer();
   bool _closed = false;
+
+  /// True once the app downloaded this attempt's settings or capsule.
+  bool _served = false;
 
   /// Completes with the first accepted report.
   Future<ReplayReport> get report => _report.future;
+
+  /// Completes with the app's own `could not load capsule: ...` message when
+  /// it printed one on stdout before it downloaded anything for this
+  /// attempt (see [ReplayServer.offerLine]). A hint, never a report.
+  Future<String> get unreachableHint => _unreachable.future;
   bool get isClosed => _closed;
 
   /// Ends the attempt: later requests and reports for it are rejected (410).
@@ -142,6 +151,13 @@ class ReplayServer {
   /// this attempt's random id: anything else in the app's output (a logged
   /// string from the capsule, another process, an earlier attempt) can print
   /// the prefix, but can't know the id of an attempt that started after it.
+  ///
+  /// One exception, as a hint only: an app that cannot reach this server
+  /// never learns the id, so its `error` report without an `attemptId`
+  /// whose message starts with [ReplayTransport.sdkLoadPrefix] completes
+  /// [ArmedAttempt.unreachableHint] (never [ArmedAttempt.report]), and only
+  /// while the app has not downloaded anything for the attempt: an app that
+  /// did reached the server, and only then can capsule content print text.
   bool offerLine(ArmedAttempt attempt, String line) {
     final i = line.indexOf(ReplayProtocol.stdoutPrefix);
     if (i < 0) return false;
@@ -149,10 +165,23 @@ class ReplayServer {
       final json = jsonDecode(
         line.substring(i + ReplayProtocol.stdoutPrefix.length).trim(),
       );
-      return attempt._offer(
-            ReplayReport.fromJson((json as Map).cast<String, Object?>()),
-            requireAttemptId: true,
-          ) ==
+      final report = ReplayReport.fromJson(
+        (json as Map).cast<String, Object?>(),
+      );
+      final message = report.message;
+      if (report.attemptId == null &&
+          report.outcome == ReplayOutcome.error &&
+          message != null &&
+          message.startsWith(ReplayTransport.sdkLoadPrefix) &&
+          !attempt._closed &&
+          !attempt._served &&
+          !attempt._unreachable.isCompleted) {
+        attempt._unreachable.complete(
+          message.length > 500 ? '${message.substring(0, 500)}...' : message,
+        );
+        return false;
+      }
+      return attempt._offer(report, requireAttemptId: true) ==
           HttpStatus.noContent;
     } catch (_) {
       return false;
@@ -204,11 +233,13 @@ class ReplayServer {
         case ('GET', ReplayProtocol.keyringSignaturePath):
           _serveFile(res, patchKeyringSignature);
         case ('GET', ReplayProtocol.capsulePath):
+          attempt._served = true;
           res
             ..headers.contentType = ContentType.binary
             ..headers.set('cache-control', 'no-store')
             ..add(attempt.capsule);
         case ('GET', ReplayProtocol.settingsPath):
+          attempt._served = true;
           res
             ..headers.contentType = ContentType.json
             ..headers.set('cache-control', 'no-store')

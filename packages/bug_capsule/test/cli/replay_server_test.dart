@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -229,6 +230,90 @@ void main() {
       expect((await armed.report).outcome.name, 'reproduced');
     },
   );
+
+  group('unreachable hint (an app that could not download the capsule)', () {
+    String unreachable({String outcome = 'error', String? attemptId}) =>
+        jsonEncode({
+          'outcome': outcome,
+          'attempt': 1,
+          'durationMs': 0,
+          'strategy': 'auto',
+          'message':
+              'could not load capsule: SocketException: Connection refused '
+              '(OS Error: Connection refused, errno = 111), '
+              'address = 127.0.0.1, port = 40112',
+          'attemptId': ?attemptId,
+        });
+
+    test('is a hint only: it never completes the report', () async {
+      final armed = server.arm([1], const ReplaySettings());
+      expect(
+        server.offerLine(
+          armed,
+          'I/flutter (4242): ${ReplayProtocol.stdoutPrefix}${unreachable()}',
+        ),
+        isFalse,
+      );
+      expect(
+        await armed.unreachableHint,
+        startsWith('could not load capsule:'),
+      );
+      expect(armed.isClosed, isFalse);
+      var completed = false;
+      unawaited(armed.report.then((_) => completed = true));
+      await Future<void>.delayed(Duration.zero);
+      expect(completed, isFalse, reason: 'no attempt id, never a report');
+      // The real report still counts.
+      expect(
+        server.offerLine(
+          armed,
+          '${ReplayProtocol.stdoutPrefix}${_report(attemptId: armed.attemptId)}',
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+      'a no-id reproduced/clean line is still rejected and no hint',
+      () async {
+        final armed = server.arm([1], const ReplaySettings());
+        for (final outcome in ['reproduced', 'not_reproduced']) {
+          expect(
+            server.offerLine(
+              armed,
+              '${ReplayProtocol.stdoutPrefix}${unreachable(outcome: outcome)}',
+            ),
+            isFalse,
+          );
+        }
+        expect(armed.isClosed, isFalse);
+        var hinted = false;
+        unawaited(armed.unreachableHint.then((_) => hinted = true));
+        await Future<void>.delayed(Duration.zero);
+        expect(hinted, isFalse);
+      },
+    );
+
+    test('is ignored once the app downloaded the settings (it reached the '
+        'server; capsule content may print anything)', () async {
+      final armed = server.arm([1], const ReplaySettings());
+      expect((await _req('GET', '${armed.url}/settings')).$1, 200);
+      server.offerLine(armed, '${ReplayProtocol.stdoutPrefix}${unreachable()}');
+      var hinted = false;
+      unawaited(armed.unreachableHint.then((_) => hinted = true));
+      await Future<void>.delayed(Duration.zero);
+      expect(hinted, isFalse);
+    });
+
+    test('is ignored after the attempt closed', () async {
+      final armed = server.arm([1], const ReplaySettings())..close();
+      server.offerLine(armed, '${ReplayProtocol.stdoutPrefix}${unreachable()}');
+      var hinted = false;
+      unawaited(armed.unreachableHint.then((_) => hinted = true));
+      await Future<void>.delayed(Duration.zero);
+      expect(hinted, isFalse);
+    });
+  });
 
   test(
     'an oversized result body is refused without completing the attempt',

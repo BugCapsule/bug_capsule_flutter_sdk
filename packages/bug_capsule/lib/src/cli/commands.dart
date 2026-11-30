@@ -372,8 +372,12 @@ Future<BaselineResult?> baselineFor(
     attempts: runs,
     reproduced: run.summary.evaluation.reproductions,
   );
-  // Only a complete baseline is reused.
-  if (run.summary.evaluation.attempts.length == runs) {
+  // Only a complete baseline is reused; one the device could not reach
+  // says nothing about the build.
+  if (run.summary.evaluation.attempts.length == runs &&
+      !run.summary.evaluation.reasonCodes.contains(
+        ReplayTransport.unreachableCode,
+      )) {
     cache.write(key, result);
   }
   stdout.writeln(
@@ -419,7 +423,23 @@ replayOnTree(
     await server.close();
   });
   try {
-    await launcher.prepare(server);
+    try {
+      await launcher.prepare(server);
+    } on ReplayPreflightError catch (e) {
+      // Recorded (inconclusive, transport.unreachable) instead of lost.
+      stderr.writeln(red('! ${e.message}'));
+      return (
+        summary: preflightFailedSummary(
+          kind,
+          attempts,
+          e.message,
+          runtime: runtime,
+          buildSha: buildSha,
+        ),
+        target: launcher.target,
+        release: launcher.release,
+      );
+    }
     if (device == null) {
       stdout.writeln('${bold('Target')} ${launcher.target}');
     }
@@ -987,7 +1007,9 @@ class GateCommand extends Command<int> {
       try {
         await launcher.prepare(server);
       } catch (e) {
-        final why = 'build failed: ${e is StateError ? e.message : e}';
+        final why = e is ReplayPreflightError
+            ? e.message
+            : 'build failed: ${e is StateError ? e.message : e}';
         stderr.writeln(red(why));
         results.addAll([
           for (final item in items)
