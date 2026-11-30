@@ -1,8 +1,12 @@
-## Unreleased
+## 0.4.2 — 2026-11-30
 
 - Builds without `BUGCAPSULE_GIT_SHA` (or built dirty) now say so: the SDK prints one `[bugcapsule]` line per launch whenever capture is enabled (also on production launches left out by sampling; not with `enabled: false`, collection off or the kill switch on), and `BugCapsule.status.instrumentation` adds `sourcePinned` and `sourceGap`. Capsule eligibility is unchanged (`build.gitSha` stays a non-blocking `partial` gap); session and crash capsules take the reason from one shared source.
 - `bugcapsule inspect` explains what a capsule without a git SHA loses and how to build with it.
 - README: pass `BUGCAPSULE_GIT_SHA` to production release builds too, not only QA builds.
+- `bugcapsule run` and `verify` check that an Android device can reach the CLI replay server (`adb reverse`) before the first `flutter` attempt. When it cannot, the run is recorded `INCONCLUSIVE` (exit 3) with `transport.unreachable` instead of being lost; the CLI warns when its adb restarted the adb server.
+- Attempt errors saying the app could not reach the replay server get `transport.unreachable`, also for apps on earlier SDKs. An app's early `could not load capsule:` report ends the attempt instead of waiting out the timeout.
+- `bugcapsule verify`: a baseline whose attempts could not reach the replay server is reported unavailable (`baseline.unavailable`), not `not_reproduced`, and is never cached or stored in a regress suite.
+- Distinct adb errors: adb that cannot start, an `adb reverse` that fails or times out, and a rule missing from `adb reverse --list` each get their own message; a timeout no longer reads like a missing adb.
 
 ## 0.4.1-beta.14 — 2026-11-09
 

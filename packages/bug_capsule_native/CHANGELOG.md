@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1 — 2026-11-30
 
 - Update the iOS SDK dependency to 0.4.2, which preserves pending crash reports when the SDK closes early.
 

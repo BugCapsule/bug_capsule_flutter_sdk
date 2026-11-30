@@ -59,13 +59,13 @@ timing, so races and data-dependent bugs come back.
 
 ## Install
 
-Current Flutter SDK release: [0.4.1](https://pub.dev/packages/bug_capsule/versions/0.4.1).
-This release hides the capture overlay by default and in all Flutter release
-builds, and adds a safe message for widget build failures while preserving
-background error reporting. Rebuild your app after upgrading.
+Current Flutter SDK release: [0.4.2](https://pub.dev/packages/bug_capsule/versions/0.4.2).
+This release warns when a capturing build has no `BUGCAPSULE_GIT_SHA`, and the
+CLI records a replay whose device cannot reach the replay server as
+`inconclusive` (`transport.unreachable`). Rebuild your app after upgrading.
 
 ```bash
-flutter pub add bug_capsule:^0.4.1
+flutter pub add bug_capsule:^0.4.2
 ```
 
 Everything ships in this one package, with one import:
@@ -464,8 +464,8 @@ More: [docs.bugcapsule.com/monitoring](https://docs.bugcapsule.com/monitoring.ht
 
 ```yaml
 dependencies:
-  bug_capsule: ^0.4.1
-  bug_capsule_native: ^0.1.0
+  bug_capsule: ^0.4.2
+  bug_capsule_native: ^0.1.1
 ```
 
 Native crashes are reported on the next launch, in the same issues and
