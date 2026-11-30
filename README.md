@@ -199,11 +199,25 @@ bugCapsuleRouter.attach(router);
 MaterialApp.router(builder: (context, child) => BugCapsuleOverlay(child: child!), ...);
 ```
 
-Build QA builds with the commit, so replay can check out the same code:
+Build every build that captures with its commit, so replay can check out the
+same code. That includes production release builds: without
+`BUGCAPSULE_GIT_SHA` every capsule is `partial` (`build.gitSha`), `bugcapsule
+run` replays whatever checkout you have, and `bugcapsule verify` has no baseline
+to conclude FIXED. The SHA only identifies your commit; it is not a secret.
 
 ```bash
+# QA build
 flutter build ipa --dart-define=BUGCAPSULE_GIT_SHA=$(git rev-parse HEAD) --dart-define=BUGCAPSULE_MODE=qa
+# Production release build (no BUGCAPSULE_MODE: release builds default to production)
+flutter build appbundle --dart-define=BUGCAPSULE_GIT_SHA=$(git rev-parse HEAD)
 ```
+
+When it is missing, the SDK prints a `[bugcapsule] BUGCAPSULE_GIT_SHA was not
+set at build time` line once per launch whenever capture is enabled (also
+on production launches that sampling leaves out; not with `enabled: false`,
+collection switched off or the kill switch on), and
+`BugCapsule.status.instrumentation.sourcePinned` is false with the reason in
+`sourceGap`.
 
 ### Other state management and HTTP clients
 
@@ -654,6 +668,10 @@ Production capture works, but it is the riskiest mode. Before rollout:
 5. **Measure** cold start, frame times and memory on a low-end device with and
    without BugCapsule.
 6. **Upload symbols** for every release build.
+7. **Pin the commit.** Pass `--dart-define=BUGCAPSULE_GIT_SHA=$(git rev-parse HEAD)`
+   to the release build command in CI, from a clean checkout. Capsules from a
+   build without it cannot be replayed at the commit that failed, and this
+   cannot be fixed after the build ships.
 
 Capture never crashes the app: if setup fails the app starts without it, and
 storage errors drop the capsule. Replay runs only in debug builds (or profile

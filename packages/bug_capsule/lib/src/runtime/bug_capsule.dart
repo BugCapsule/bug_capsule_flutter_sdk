@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import '../core/core.dart';
+import '../core/source_gap.dart' show sourceGapWarning;
 
 import 'actions.dart';
 import 'backend.dart';
@@ -881,6 +882,15 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     if (_warned.add(message)) debugPrint('[bugcapsule] $message');
   }
 
+  /// Says once per launch, in every build mode, that capsules from this
+  /// build will be `partial` because the source commit is not pinned: a
+  /// replay then runs whatever checkout is current, and verify has no
+  /// baseline build to conclude FIXED against.
+  void _warnSourceGap() {
+    final gap = config.sourceGap;
+    if (gap != null) _warnOnce(sourceGapWarning(gap));
+  }
+
   /// Records into the flight recorder while recording; monitoring derives
   /// breadcrumbs from the same (sanitized) events, also when this session
   /// does not record a capsule.
@@ -1179,6 +1189,9 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     _applyInteractionPolicy(cached);
     _recording = _decideRecording(cached);
     if (_abandoned) return _stopRecording();
+    // Also on launches production sampling leaves out: the build owner has
+    // to see this before the build ships, not on one launch in ten.
+    if (_captureAllowed(cached)) _warnSourceGap();
 
     for (final integration in integrations) {
       try {
@@ -1536,13 +1549,17 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     return remoteRate < cap ? remoteRate : cap;
   }
 
+  /// Capture is on for this app and not switched off by a cached kill
+  /// switch, before production sampling (consent is checked earlier).
+  bool _captureAllowed(RemoteCaptureConfig? remote) =>
+      config.enabled && (remote == null || remote.enabled);
+
   /// Startup decision. A cached kill switch applies however old it is; with
   /// no cached config the app's own settings decide (uploads still wait for
   /// a successful fetch). Production sessions are sampled at the lower of
   /// the app's cap and the remote rate.
   bool _decideRecording(RemoteCaptureConfig? remote) {
-    if (!config.enabled) return false;
-    if (remote != null && !remote.enabled) return false;
+    if (!_captureAllowed(remote)) return false;
     if (config.mode != CaptureMode.production) return true;
     _sessionRate = _effectiveRate(remote);
     return _random.nextDouble() < _sessionRate;
@@ -1827,17 +1844,8 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
         (window.checkpoint.wallClockMs + anchor - window.checkpoint.t);
 
     final eligibility = EligibilityBuilder();
-    if (config.gitSha == null) {
-      eligibility.missing(
-        'build.gitSha',
-        'BUGCAPSULE_GIT_SHA was not set at build time',
-      );
-    } else if (config.gitDirty == true) {
-      eligibility.missing(
-        'build.gitSha',
-        'built from a tree with uncommitted changes',
-      );
-    }
+    final sourceGap = config.sourceGap;
+    if (sourceGap != null) eligibility.missing('build.gitSha', sourceGap);
     if (failure == null) {
       eligibility.missing(
         'failure.assertion',
@@ -2636,6 +2644,8 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
           if (!navigation) 'navigation',
           if (!appState) 'app_state',
         ]),
+        sourcePinned: config.sourceGap == null,
+        sourceGap: config.sourceGap,
       ),
     );
   }

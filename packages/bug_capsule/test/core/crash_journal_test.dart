@@ -15,6 +15,7 @@ Checkpoint _launch() => const Checkpoint(
 
 Map<String, Object?> _header({
   String? gitSha = 'abc123',
+  bool? dirty = false,
   List<Map<String, Object?>> dependencies = const [],
   Map<String, Object?> gaps = const {},
 }) => {
@@ -27,7 +28,7 @@ Map<String, Object?> _header({
   'anchorMs': 100,
   'mode': 'qa',
   'app': {'id': 'com.shop.app', 'version': '1.0.0', 'build': '1'},
-  'source': {'gitSha': gitSha, 'dirty': false},
+  'source': {'gitSha': gitSha, 'dirty': dirty},
   'sdk': {'name': 'bug_capsule_flutter', 'version': '0.5.0'},
   'stateSchemaVersion': 1,
   'platform': {
@@ -460,6 +461,35 @@ void main() {
         'storage.token',
         'crash.native',
       ]);
+    });
+
+    test('build.gitSha reasons match session capsules byte for byte', () {
+      String? reason({String? gitSha = 'abc123', bool? dirty = false}) {
+        final journal = journalWith(
+          (r) => r.add(150, 'action', {'id': 'a'}),
+          header: _header(gitSha: gitSha, dirty: dirty),
+        );
+        final m = CapsuleCodec.decode(
+          buildCrashCapsule(journal, _request())!.bytes,
+        ).manifest;
+        final gaps = m.eligibility.missing.where(
+          (g) => g.dependency == 'build.gitSha',
+        );
+        expect(gaps.every((g) => !g.blocking), isTrue);
+        return gaps.isEmpty ? null : gaps.single.reason;
+      }
+
+      // Literal strings: the backend and the dashboard match on these.
+      expect(reason(), isNull);
+      expect(reason(gitSha: null), 'BUGCAPSULE_GIT_SHA was not set at build time');
+      expect(
+        reason(gitSha: null, dirty: true),
+        'BUGCAPSULE_GIT_SHA was not set at build time',
+      );
+      expect(
+        reason(gitSha: 'abc123', dirty: true),
+        'built from a tree with uncommitted changes',
+      );
     });
 
     test(

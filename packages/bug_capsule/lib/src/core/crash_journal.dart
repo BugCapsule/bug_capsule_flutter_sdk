@@ -34,6 +34,7 @@ import 'failure.dart';
 import 'flight_recorder.dart';
 import 'http_capture.dart';
 import 'interactions.dart';
+import 'source_gap.dart';
 import 'monitoring/model.dart';
 
 abstract final class CrashJournalLayout {
@@ -952,17 +953,11 @@ Capsule? crashCapsuleFrom(
 
   final eligibility = EligibilityBuilder();
   final source = obj('source');
-  if (source['gitSha'] == null) {
-    eligibility.missing(
-      'build.gitSha',
-      'BUGCAPSULE_GIT_SHA was not set at build time',
-    );
-  } else if (source['dirty'] == true) {
-    eligibility.missing(
-      'build.gitSha',
-      'built from a tree with uncommitted changes',
-    );
-  }
+  final sourceGap = sourceGapReason(
+    source['gitSha'] as String?,
+    dirty: source['dirty'] as bool?,
+  );
+  if (sourceGap != null) eligibility.missing('build.gitSha', sourceGap);
   final rewriteDropped = h['rewriteDropped'] as int? ?? 0;
   if (rewriteDropped > 0) {
     eligibility.missing(
