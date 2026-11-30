@@ -126,16 +126,18 @@ abstract final class ReplayTransport {
   ];
 
   /// True for an error message that says the device could not reach the
-  /// replay server: one the CLI built with [unreachablePrefix], or the app's
-  /// [sdkLoadPrefix] report with a socket error (not an HTTP status or a
-  /// capsule decoding error). Matching the SDK's own text lets the CLI
-  /// classify apps built with SDKs that predate this code.
+  /// replay server: one the CLI built with [unreachablePrefix], or the
+  /// Flutter app's [sdkLoadPrefix] report with a socket error (not an HTTP
+  /// status or a capsule decoding error). Matching the Flutter SDK's own
+  /// text lets the CLI classify apps built with SDKs that predate this code;
+  /// the native SDKs word theirs differently and are not matched. Both must
+  /// start the message, so app output quoted inside another error (the log
+  /// tail of `flutter run exited ... before reporting`) never matches.
   static bool isUnreachable(String? message) {
     if (message == null) return false;
     if (message.startsWith(unreachablePrefix)) return true;
-    final i = message.indexOf(sdkLoadPrefix);
-    if (i < 0) return false;
-    final cause = message.substring(i + sdkLoadPrefix.length).toLowerCase();
+    if (!message.startsWith(sdkLoadPrefix)) return false;
+    final cause = message.substring(sdkLoadPrefix.length).toLowerCase();
     return _socketErrors.any(cause.contains);
   }
 }
@@ -429,11 +431,14 @@ int requiredCandidateAttempts(int baselineReproduced, int baselineAttempts) {
 /// candidate attempts all clean, strong positive evidence in each, and an
 /// eligible capsule. Weak evidence or a partial capsule gives
 /// [Verdict.fixedQualified]; no evidence at all is inconclusive.
+/// [baselineUnreachable]: there is no baseline because the device could not
+/// reach the replay server for it (adds `transport.unreachable`).
 RunEvaluation evaluateVerifyV2({
   required int requestedAttempts,
   required List<ReplayReport> candidate,
   required BaselineResult? baseline,
   required EligibilityStatus eligibility,
+  bool baselineUnreachable = false,
 }) {
   final v1 = evaluateRun(RunKind.verify, requestedAttempts, candidate);
   final reasons = [...v1.reasons];
@@ -463,6 +468,14 @@ RunEvaluation evaluateVerifyV2({
   if (v1.verdict == Verdict.incompatible ||
       v1.verdict == Verdict.stillFailing) {
     return result(v1.verdict);
+  }
+  if (baseline == null && baselineUnreachable) {
+    codes.add(ReplayTransport.unreachableCode);
+    return result(
+      Verdict.inconclusive,
+      'no baseline: the device could not reach the replay server while the capsule\'s build was replayed',
+      'baseline.unavailable',
+    );
   }
   if (baseline == null) {
     return result(

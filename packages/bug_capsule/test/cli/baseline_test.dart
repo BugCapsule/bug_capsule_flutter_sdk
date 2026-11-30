@@ -66,6 +66,84 @@ void main() {
     });
   });
 
+  group('baseline from a run', () {
+    ReplayReport r(ReplayOutcome o, [String? message]) => ReplayReport(
+      outcome: o,
+      attempt: 1,
+      durationMs: 1,
+      strategy: ReplayStrategy.auto,
+      expectedSignature: 'assertion:x:',
+      message: message,
+    );
+    const refused =
+        'could not load capsule: SocketException: Connection refused '
+        '(OS Error: Connection refused, errno = 111), address = 127.0.0.1';
+
+    test('a complete reachable baseline is kept and cached', () {
+      final e = evaluateRun(RunKind.replay, 3, [
+        r(ReplayOutcome.reproduced),
+        r(ReplayOutcome.reproduced),
+        r(ReplayOutcome.reproduced),
+      ]);
+      final b = baselineFromRun(e, revision: 'abc', runs: 3);
+      expect(b.result?.reproduced, 3);
+      expect(b.result?.attempts, 3);
+      expect(b.cache, isTrue);
+    });
+
+    test('an incomplete baseline is kept but not cached', () {
+      final e = evaluateRun(RunKind.replay, 3, [r(ReplayOutcome.reproduced)]);
+      final b = baselineFromRun(e, revision: 'abc', runs: 3);
+      expect(b.result?.reproduced, 1);
+      expect(b.cache, isFalse);
+    });
+
+    test('a complete baseline whose attempts could not reach the server is '
+        'unavailable and never cached (not "0/3 reproduced")', () {
+      final e = evaluateRun(RunKind.replay, 3, [
+        r(ReplayOutcome.error, refused),
+        r(ReplayOutcome.error, refused),
+        r(ReplayOutcome.error, refused),
+      ]);
+      final b = baselineFromRun(e, revision: 'abc', runs: 3);
+      expect(b.result, isNull);
+      expect(b.cache, isFalse);
+    });
+
+    test('a failed preflight baseline is unavailable', () {
+      final s = preflightFailedSummary(
+        ReplayKind.replay,
+        1,
+        'adb reverse failed',
+      );
+      final b = baselineFromRun(s.evaluation, revision: 'abc', runs: 1);
+      expect(b.result, isNull);
+      expect(b.cache, isFalse);
+    });
+
+    test('the verdict says why there is no baseline', () {
+      final e = evaluateVerifyV2(
+        requestedAttempts: 5,
+        candidate: List.generate(5, (_) => r(ReplayOutcome.notReproduced)),
+        baseline: null,
+        eligibility: EligibilityStatus.eligible,
+        baselineUnreachable: true,
+      );
+      expect(e.verdict, Verdict.inconclusive);
+      expect(e.reasonCodes, ['baseline.unavailable', 'transport.unreachable']);
+      expect(e.reasons.last, contains('could not reach the replay server'));
+      expect(e.reasonCodes, isNot(contains('baseline.not_reproduced')));
+      // Without the flag a missing baseline keeps its old wording and codes.
+      final plain = evaluateVerifyV2(
+        requestedAttempts: 5,
+        candidate: List.generate(5, (_) => r(ReplayOutcome.notReproduced)),
+        baseline: null,
+        eligibility: EligibilityStatus.eligible,
+      );
+      expect(plain.reasonCodes, ['baseline.unavailable']);
+    });
+  });
+
   group('v2 run payload', () {
     ReplayReport clean() => const ReplayReport(
       outcome: ReplayOutcome.notReproduced,

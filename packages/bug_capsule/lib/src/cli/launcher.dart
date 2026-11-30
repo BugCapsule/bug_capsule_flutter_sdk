@@ -497,12 +497,18 @@ class IosSimulatorLauncher implements AppLauncher {
 /// Any device: `flutter run` per attempt with the replay URL as a
 /// dart-define. Slower (an incremental build per attempt) but universal.
 class FlutterRunLauncher implements AppLauncher {
-  /// [adb] replaces [resolveAndroidAdb] (tests).
-  FlutterRunLauncher(this.options, {String? adb}) : _adbOverride = adb;
+  /// [adb] replaces [resolveAndroidAdb] and [adbTimeout] bounds each adb
+  /// call of the preflight (tests).
+  FlutterRunLauncher(
+    this.options, {
+    String? adb,
+    this.adbTimeout = const Duration(seconds: 30),
+  }) : _adbOverride = adb;
 
   @override
   final LaunchOptions options;
   final String? _adbOverride;
+  final Duration adbTimeout;
 
   /// The adb that set the reverse rule (Android devices, once prepared).
   String? _adb;
@@ -540,10 +546,29 @@ class FlutterRunLauncher implements AppLauncher {
     final rule = 'tcp:${server.port}';
     final ProcessResult res;
     try {
-      res = await runCaptured(adb, ['-s', device.id, 'reverse', rule, rule]);
-    } catch (e) {
+      res = await runCaptured(adb, [
+        '-s',
+        device.id,
+        'reverse',
+        rule,
+        rule,
+      ], timeout: adbTimeout);
+    } on ProcessException catch (e) {
       throw ReplayPreflightError(
-        _unreachable(server, 'could not run `$adb reverse`: $e'),
+        _unreachable(
+          server,
+          'could not start `$adb` (is the Android SDK platform-tools '
+          'installed?): ${e.message}',
+        ),
+      );
+    } on StateError catch (e) {
+      // runCaptured's timeout: adb started but did not answer.
+      throw ReplayPreflightError(
+        _unreachable(
+          server,
+          '`adb reverse` did not finish within ${adbTimeout.inSeconds}s '
+          '(the adb server or the device is not responding): ${e.message}',
+        ),
       );
     }
     _adb = adb;
@@ -595,12 +620,15 @@ class FlutterRunLauncher implements AppLauncher {
         device.id,
         'reverse',
         '--list',
-      ], timeout: const Duration(seconds: 10));
+      ], timeout: adbTimeout);
       if (res.exitCode != 0) return null;
       final rule = 'tcp:$port';
-      return '${res.stdout}'
-          .split('\n')
-          .any((l) => l.trim().split(RegExp(r'\s+')).contains(rule));
+      // `[<transport>] <device side> <host side>`: the app connects to the
+      // device side, so a foreign rule `tcp:9000 tcp:<port>` does not count.
+      return '${res.stdout}'.split('\n').any((l) {
+        final fields = l.trim().split(RegExp(r'\s+'));
+        return fields.length >= 2 && fields[fields.length - 2] == rule;
+      });
     } catch (_) {
       return null;
     }

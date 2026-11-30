@@ -19,6 +19,11 @@ echo "$*" >> "$dir/calls"
 mode=$(cat "$dir/mode" 2>/dev/null)
 case "$1 $2" in
   "reverse --list")
+    case "$mode" in
+      listfails) echo "error: unknown option --list" >&2; exit 1;;
+      foreign) echo "R5CT00000 tcp:9000 $(cat "$dir/rule")"; exit 0;;
+      twocolumns) echo "$(cat "$dir/rule") $(cat "$dir/rule")"; exit 0;;
+    esac
     [ -f "$dir/rule" ] && echo "R5CT00000 $(cat "$dir/rule") $(cat "$dir/rule")"
     exit 0;;
   "reverse --remove")
@@ -26,6 +31,7 @@ case "$1 $2" in
   reverse\ tcp:*)
     case "$mode" in
       fail) echo "adb: error: device 'R5CT00000' not found" >&2; exit 1;;
+      hang) sleep 5; exit 0;;
       unlisted) echo "$2"; exit 0;;
       mismatch)
         echo "adb server version (41) doesn't match this client (40); killing..." >&2
@@ -55,13 +61,15 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  FlutterRunLauncher launcher({String? adbPath}) => FlutterRunLauncher(
-    LaunchOptions(
-      projectDir: dir.path,
-      device: const Device('R5CT00000', 'Pixel', 'android-arm64', false),
-    ),
-    adb: adbPath ?? adb,
-  );
+  FlutterRunLauncher launcher({String? adbPath, Duration? timeout}) =>
+      FlutterRunLauncher(
+        LaunchOptions(
+          projectDir: dir.path,
+          device: const Device('R5CT00000', 'Pixel', 'android-arm64', false),
+        ),
+        adb: adbPath ?? adb,
+        adbTimeout: timeout ?? const Duration(seconds: 30),
+      );
 
   void mode(String m) => File('${dir.path}/mode').writeAsStringSync(m);
   List<String> calls() => File('${dir.path}/calls').readAsLinesSync();
@@ -114,8 +122,50 @@ void main() {
   test('a missing adb executable fails the preflight', () async {
     await expectLater(
       launcher(adbPath: '${dir.path}/no-such-adb').prepare(server),
-      throwsA(isA<ReplayPreflightError>()),
+      throwsA(
+        isA<ReplayPreflightError>().having(
+          (e) => e.message,
+          'message',
+          contains('could not start'),
+        ),
+      ),
     );
+  });
+
+  test('an adb that does not answer is a timeout, not a missing adb', () async {
+    mode('hang');
+    await expectLater(
+      launcher(timeout: const Duration(milliseconds: 300)).prepare(server),
+      throwsA(
+        isA<ReplayPreflightError>()
+            .having((e) => e.message, 'message', contains('did not finish'))
+            .having(
+              (e) => e.message,
+              'message',
+              isNot(contains('could not start')),
+            ),
+      ),
+    );
+  });
+
+  test('an unreadable reverse --list never fails the preflight', () async {
+    mode('listfails');
+    final l = launcher();
+    await l.prepare(server);
+    expect(await l.hasReverseRule(server.port), isNull);
+  });
+
+  test('only the device side of a listed rule counts', () async {
+    mode('foreign');
+    await expectLater(
+      launcher().prepare(server),
+      throwsA(isA<ReplayPreflightError>()),
+      reason: 'tcp:9000 -> host tcp:P does not serve device tcp:P',
+    );
+    mode('twocolumns');
+    final l = launcher();
+    await l.prepare(server);
+    expect(await l.hasReverseRule(server.port), isTrue);
   });
 
   test('an adb server restart (version mismatch) warns but proceeds', () async {

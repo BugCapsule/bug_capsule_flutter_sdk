@@ -329,6 +329,22 @@ void main() {
       }
     });
 
+    test('app output quoted inside another error never gets the code', () {
+      for (final m in [
+        'flutter run exited (1) before reporting:\n'
+            'I/flutter (4242): could not load capsule: SocketException: '
+            'Connection timed out',
+        'replay error: could not load capsule: SocketException: refused',
+        'attempt failed to run: could not load capsule: timed out',
+      ]) {
+        expect(
+          assessAttempt(report(ReplayOutcome.error, message: m)).reasonCodes,
+          isEmpty,
+          reason: m,
+        );
+      }
+    });
+
     test('only error reports are classified', () {
       final r = report(
         ReplayOutcome.notReproduced,

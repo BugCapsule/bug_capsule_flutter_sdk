@@ -133,7 +133,9 @@ upgraded to a v2 FIXED.
   `CI=true` unless `BUGCAPSULE_ALLOW_VERDICT_V1=1`).
 * When no baseline can be built (no `gitSha`, dirty capture, missing
   revision), the result is INCONCLUSIVE with `baseline_unavailable`, unless
-  `--baseline-artifact` supplies one.
+  `--baseline-artifact` supplies one. A baseline replay in which the device
+  could not reach the replay server is unavailable too (never "did not
+  reproduce", never cached), and the run also carries `transport.unreachable`.
 
 ## Decisions (accepted 2026-11-02)
 

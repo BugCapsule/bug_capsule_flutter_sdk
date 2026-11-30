@@ -304,7 +304,8 @@ Map<String, String> _defines(ArgResults args, String? sha, bool dirty) => {
 /// Replays the capsule on its own commit, built clean in a worktree (also
 /// when the working tree is at that commit with an uncommitted fix). Null
 /// when there is no such build: no git SHA, a commit missing here, or
-/// prebuilt artifacts.
+/// prebuilt artifacts, and when the device could not reach the replay
+/// server ([onUnreachable] is called then).
 Future<BaselineResult?> baselineFor(
   LoadedCapsule loaded,
   ArgResults args, {
@@ -313,6 +314,7 @@ Future<BaselineResult?> baselineFor(
   required String runtime,
   required Device? device,
   required Map<String, String> artifacts,
+  void Function()? onUnreachable,
 }) async {
   final sha = loaded.capsule.manifest.gitSha;
   final runs = int.parse(args['baseline-runs'] as String);
@@ -367,19 +369,20 @@ Future<BaselineResult?> baselineFor(
     kind: ReplayKind.replay,
     attempts: runs,
   );
-  final result = BaselineResult(
+  final (:result, cache: reusable) = baselineFromRun(
+    run.summary.evaluation,
     revision: sha,
-    attempts: runs,
-    reproduced: run.summary.evaluation.reproductions,
+    runs: runs,
   );
-  // Only a complete baseline is reused; one the device could not reach
-  // says nothing about the build.
-  if (run.summary.evaluation.attempts.length == runs &&
-      !run.summary.evaluation.reasonCodes.contains(
-        ReplayTransport.unreachableCode,
-      )) {
-    cache.write(key, result);
+  if (result == null) {
+    unavailable(
+      'the device could not reach the replay server (transport.unreachable)',
+    );
+    onUnreachable?.call();
+    return null;
   }
+  // Only a complete baseline is reused.
+  if (reusable) cache.write(key, result);
   stdout.writeln(
     '${bold('Baseline')} ${result.reproduced}/${result.attempts} reproduced',
   );
@@ -592,10 +595,12 @@ class ReplayCommand extends Command<int> {
     final v2 = kind == ReplayKind.verify && !v1;
     var runs = attempts;
     BaselineResult? baseline;
+    var baselineUnreachable = false;
     if (v2) {
       baseline = await baselineFor(
         loaded,
         args,
+        onUnreachable: () => baselineUnreachable = true,
         project: project,
         config: config,
         runtime: runtime,
@@ -649,6 +654,7 @@ class ReplayCommand extends Command<int> {
           candidate: summary.reports,
           baseline: baseline,
           eligibility: loaded.capsule.manifest.eligibility.status,
+          baselineUnreachable: baselineUnreachable,
         ),
         baseline: baseline,
       );
