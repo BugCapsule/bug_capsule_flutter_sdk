@@ -287,6 +287,19 @@ abstract class AppLauncher {
   Future<void> dispose();
 }
 
+/// The device cannot reach the replay server, found before any attempt ran
+/// (capsule-v2 §8 `transport.unreachable`). The run is recorded inconclusive.
+class ReplayPreflightError implements Exception {
+  const ReplayPreflightError(this.message);
+
+  final String message;
+
+  String get code => ReplayTransport.unreachableCode;
+
+  @override
+  String toString() => message;
+}
+
 /// An attempt that produced no report.
 ReplayReport errorReport(ReplaySettings settings, String message) =>
     ReplayReport(
@@ -484,10 +497,21 @@ class IosSimulatorLauncher implements AppLauncher {
 /// Any device: `flutter run` per attempt with the replay URL as a
 /// dart-define. Slower (an incremental build per attempt) but universal.
 class FlutterRunLauncher implements AppLauncher {
-  FlutterRunLauncher(this.options);
+  /// [adb] replaces [resolveAndroidAdb] and [adbTimeout] bounds each adb
+  /// call of the preflight (tests).
+  FlutterRunLauncher(
+    this.options, {
+    String? adb,
+    this.adbTimeout = const Duration(seconds: 30),
+  }) : _adbOverride = adb;
 
   @override
   final LaunchOptions options;
+  final String? _adbOverride;
+  final Duration adbTimeout;
+
+  /// The adb that set the reverse rule (Android devices, once prepared).
+  String? _adb;
 
   @override
   AppRelease? get release => AppRelease.fromPubspec(
@@ -501,34 +525,146 @@ class FlutterRunLauncher implements AppLauncher {
   @override
   String get target => options.device.toString();
 
+  static const _adbRestarted = [
+    "doesn't match this client",
+    'out of date',
+    'daemon not running',
+  ];
+
+  /// Whether adb [output] says this adb (re)started the adb server.
+  static bool adbRestartedServer(String output) =>
+      _adbRestarted.any(output.contains);
+
+  /// Preflight (Android): sets the `adb reverse` rule that lets the device
+  /// reach the host's loopback replay server and checks it is listed.
+  /// Throws [ReplayPreflightError] when the device cannot reach the server.
   @override
   Future<void> prepare(ReplayServer server) async {
     final device = options.device!;
-    if (device.isAndroid) {
-      // Lets the emulator reach the host's loopback replay server.
-      final adb = resolveAndroidAdb(options.projectDir);
-      await _run(
-        adb,
-        [
-          '-s',
-          device.id,
-          'reverse',
-          'tcp:${server.port}',
-          'tcp:${server.port}',
-        ],
-        verbose: options.verbose,
-        label: 'adb reverse',
+    if (!device.isAndroid) return;
+    final adb = _adbOverride ?? resolveAndroidAdb(options.projectDir);
+    final rule = 'tcp:${server.port}';
+    final ProcessResult res;
+    try {
+      res = await runCaptured(adb, [
+        '-s',
+        device.id,
+        'reverse',
+        rule,
+        rule,
+      ], timeout: adbTimeout);
+    } on ProcessException catch (e) {
+      throw ReplayPreflightError(
+        _unreachable(
+          server,
+          'could not start `$adb` (is the Android SDK platform-tools '
+          'installed?): ${e.message}',
+        ),
       );
-      Processes.onCleanup(() async {
-        await Process.run(adb, [
-          '-s',
-          device.id,
-          'reverse',
-          '--remove',
-          'tcp:${server.port}',
-        ]);
-      });
+    } on StateError catch (e) {
+      // runCaptured's timeout: adb started but did not answer.
+      throw ReplayPreflightError(
+        _unreachable(
+          server,
+          '`adb reverse` did not finish within ${adbTimeout.inSeconds}s '
+          '(the adb server or the device is not responding): ${e.message}',
+        ),
+      );
     }
+    _adb = adb;
+    Processes.onCleanup(() async {
+      await Process.run(adb, ['-s', device.id, 'reverse', '--remove', rule]);
+    });
+    final output = '${res.stdout}\n${res.stderr}';
+    if (options.verbose) stdout.writeln(output.trim());
+    if (adbRestartedServer(output)) {
+      // `flutter devices` just started the adb server, so this one
+      // restarting it means another adb version owns it. Every `flutter run`
+      // then restarts it again, which drops the reverse rule.
+      stdout.writeln(
+        yellow(
+          '! `$adb` restarted the adb server: two adb versions may be in use. '
+          'If replay cannot reach the CLI, point ANDROID_HOME at the Android '
+          'SDK that `flutter doctor -v` reports.',
+        ),
+      );
+    }
+    if (res.exitCode != 0) {
+      throw ReplayPreflightError(
+        _unreachable(
+          server,
+          '`adb reverse $rule $rule` failed (exit ${res.exitCode}): '
+          '${_firstLines('${res.stderr}'.trim().isEmpty ? '${res.stdout}' : '${res.stderr}')}',
+        ),
+      );
+    }
+    if (await hasReverseRule(server.port) == false) {
+      throw ReplayPreflightError(
+        _unreachable(
+          server,
+          '`adb reverse --list` does not list $rule right after it was set',
+        ),
+      );
+    }
+  }
+
+  /// Whether `adb reverse --list` lists `tcp:<port>` for the device; null
+  /// when it cannot be read (not Android, not prepared, adb failed).
+  Future<bool?> hasReverseRule(int port) async {
+    final adb = _adb ?? _adbOverride;
+    final device = options.device;
+    if (adb == null || device == null || !device.isAndroid) return null;
+    try {
+      final res = await runCaptured(adb, [
+        '-s',
+        device.id,
+        'reverse',
+        '--list',
+      ], timeout: adbTimeout);
+      if (res.exitCode != 0) return null;
+      final rule = 'tcp:$port';
+      // `[<transport>] <device side> <host side>`: the app connects to the
+      // device side, so a foreign rule `tcp:9000 tcp:<port>` does not count.
+      return '${res.stdout}'.split('\n').any((l) {
+        final fields = l.trim().split(RegExp(r'\s+'));
+        return fields.length >= 2 && fields[fields.length - 2] == rule;
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _unreachable(ReplayServer server, String detail) =>
+      'device ${options.device} cannot reach the replay server at '
+      '${server.host}:${server.port}: $detail. Check `adb devices` lists the '
+      'device; if two adb versions are installed, point ANDROID_HOME at the '
+      'Android SDK that `flutter doctor -v` reports'
+      '${server.host == '127.0.0.1' ? '' : '; with --lan, the device must be on the same network as ${server.host}'}.';
+
+  static String _firstLines(String s) {
+    final lines = s.trim().split('\n').take(3).join(' ');
+    return lines.length > 300 ? '${lines.substring(0, 300)}...' : lines;
+  }
+
+  /// The attempt's report when the app said on stdout that it could not
+  /// download the capsule ([ArmedAttempt.unreachableHint]): the attempt ends
+  /// now instead of at its timeout, and says whether the reverse rule is
+  /// still there.
+  Future<ReplayReport> unreachableReport(
+    ReplayServer server,
+    ArmedAttempt armed,
+    String hint,
+  ) async {
+    final gone =
+        server.host == '127.0.0.1' &&
+        await hasReverseRule(server.port) == false;
+    return errorReport(
+      armed.settings,
+      '${ReplayTransport.unreachablePrefix}the app on ${options.device} could '
+      'not reach ${server.host}:${server.port}'
+      '${gone ? '; the adb reverse rule tcp:${server.port} disappeared during the attempt (an adb server restart drops it, usually because two adb versions are in use: point ANDROID_HOME at the Android SDK that `flutter doctor -v` reports)' : ''}'
+      ': $hint',
+    );
   }
 
   @override
@@ -540,6 +676,9 @@ class FlutterRunLauncher implements AppLauncher {
   ) async {
     final armed = server.arm(capsule, settings);
     final result = armed.report;
+    final unreachable = armed.unreachableHint.then(
+      (hint) => unreachableReport(server, armed, hint),
+    );
     final process = await Processes.start(
       'flutter',
       [
@@ -584,7 +723,7 @@ class FlutterRunLauncher implements AppLauncher {
     });
     try {
       // Build time counts against the timeout here.
-      return await Future.any([result, exited]).timeout(
+      return await Future.any([result, exited, unreachable]).timeout(
         timeout + const Duration(minutes: 3),
         onTimeout: () => _timeoutReport(settings, 'no result in time'),
       );

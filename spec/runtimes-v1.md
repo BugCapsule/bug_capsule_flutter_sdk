@@ -356,6 +356,12 @@ POST <base>/result     → ReplayReport JSON  (204; 409 wrong attemptId; 410 att
   when the report carries that attempt's `attemptId`: the prefix can appear
   in any logged text (including strings replayed from a capsule), but the id
   is random per attempt. Over HTTP the URL token already proves the sender.
+  An app that cannot reach the server never learns the id: its `error`
+  report without `attemptId` whose message starts `could not load capsule:`
+  is used as a hint only, never as the report, and only while the app has
+  not downloaded the attempt's settings or capsule. It ends the attempt
+  early with a CLI `error` report (`transport.unreachable`, capsule-v2 §8);
+  on Android the CLI also says whether the `adb reverse` rule disappeared.
 
 Per runtime transport of the base URL and **production protection**:
 

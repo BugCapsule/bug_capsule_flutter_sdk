@@ -263,6 +263,97 @@ void main() {
     });
   });
 
+  group('transport.unreachable', () {
+    // What the SDK reports when it cannot reach the CLI (real message shape;
+    // the local port changes on every attempt).
+    ReplayReport refused(int port) => report(
+      ReplayOutcome.error,
+      message:
+          'could not load capsule: SocketException: Connection refused '
+          '(OS Error: Connection refused, errno = 111), '
+          'address = 127.0.0.1, port = $port',
+    );
+
+    test('an app that could not reach the replay server gets the code', () {
+      final a = assessAttempt(refused(40112));
+      expect(a.status, AttemptStatus.invalid);
+      expect(a.reasonCodes, [ReplayTransport.unreachableCode]);
+    });
+
+    test(
+      'three attempts with different ports: one code, inconclusive, exit 3',
+      () {
+        final e = evaluateRun(RunKind.replay, 3, [
+          refused(40112),
+          refused(40113),
+          refused(40114),
+        ]);
+        expect(e.verdict, Verdict.inconclusive);
+        expect(e.exitCode, 3);
+        expect(e.reasonCodes, ['transport.unreachable']);
+        expect(e.reasons, hasLength(3), reason: 'texts differ by port');
+      },
+    );
+
+    test('timeouts, unreachable hosts and CLI-built messages count', () {
+      for (final m in [
+        'could not load capsule: SocketException: HTTP connection timed out '
+            'after 0:00:05.000000, host: 192.168.1.20, port: 50000',
+        'could not load capsule: SocketException: No route to host '
+            '(OS Error: No route to host, errno = 113)',
+        '${ReplayTransport.unreachablePrefix}the app could not reach '
+            '127.0.0.1:1234: could not load capsule: SocketException: x',
+        '${ReplayTransport.unreachablePrefix}`adb reverse` failed',
+      ]) {
+        expect(
+          assessAttempt(report(ReplayOutcome.error, message: m)).reasonCodes,
+          ['transport.unreachable'],
+          reason: m,
+        );
+      }
+    });
+
+    test('other errors get no code', () {
+      for (final m in [
+        'no result in time',
+        'app crashed during launch',
+        'could not load capsule: Bad state: capsule download failed: HTTP 410',
+        'could not load capsule: FormatException: Unexpected character',
+        null,
+      ]) {
+        expect(
+          assessAttempt(report(ReplayOutcome.error, message: m)).reasonCodes,
+          isEmpty,
+          reason: m,
+        );
+      }
+    });
+
+    test('app output quoted inside another error never gets the code', () {
+      for (final m in [
+        'flutter run exited (1) before reporting:\n'
+            'I/flutter (4242): could not load capsule: SocketException: '
+            'Connection timed out',
+        'replay error: could not load capsule: SocketException: refused',
+        'attempt failed to run: could not load capsule: timed out',
+      ]) {
+        expect(
+          assessAttempt(report(ReplayOutcome.error, message: m)).reasonCodes,
+          isEmpty,
+          reason: m,
+        );
+      }
+    });
+
+    test('only error reports are classified', () {
+      final r = report(
+        ReplayOutcome.notReproduced,
+        message: 'could not load capsule: SocketException: Connection refused',
+      );
+      expect(assessAttempt(r).reasonCodes, isEmpty);
+    });
+  });
+
   test('eventsExpected survives the wire', () {
     final json = report(
       ReplayOutcome.notReproduced,

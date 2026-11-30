@@ -62,3 +62,26 @@ class BaselineCache {
     }
   }
 }
+
+/// What a baseline replay of [runs] attempts at [revision] proves, from its
+/// evaluation [e]. [result] is null when an attempt could not reach the
+/// replay server (`transport.unreachable`): such attempts say nothing about
+/// the build, so the baseline is unavailable rather than "did not
+/// reproduce". [cache] is true only for a complete, reachable baseline.
+({BaselineResult? result, bool cache}) baselineFromRun(
+  RunEvaluation e, {
+  required String revision,
+  required int runs,
+}) {
+  if (e.reasonCodes.contains(ReplayTransport.unreachableCode)) {
+    return (result: null, cache: false);
+  }
+  return (
+    result: BaselineResult(
+      revision: revision,
+      attempts: runs,
+      reproduced: e.reproductions,
+    ),
+    cache: e.attempts.length == runs,
+  );
+}

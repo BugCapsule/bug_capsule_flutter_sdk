@@ -262,6 +262,31 @@ ReplaySummary incompatibleSummary(
   requestedAttempts: attempts,
 );
 
+/// The verdict when the launcher's preflight found the device cannot reach
+/// the replay server ([ReplayPreflightError]): no attempt ran, the run is
+/// inconclusive with `transport.unreachable` (capsule-v2 §8).
+ReplaySummary preflightFailedSummary(
+  ReplayKind kind,
+  int attempts,
+  String why, {
+  String? runtime,
+  String? buildSha,
+}) => ReplaySummary(
+  kind,
+  [
+    ReplayReport(
+      outcome: ReplayOutcome.error,
+      attempt: 1,
+      durationMs: 0,
+      strategy: ReplayStrategy.auto,
+      message: '${ReplayTransport.unreachablePrefix}$why',
+      runtime: runtime,
+    ),
+  ],
+  buildSha,
+  requestedAttempts: attempts,
+);
+
 String _attemptLine(ReplayKind kind, ReplayReport r) {
   final skipped = r.compressedMs > 0
       ? ' (${(r.compressedMs / 1000).toStringAsFixed(1)}s idle skipped)'

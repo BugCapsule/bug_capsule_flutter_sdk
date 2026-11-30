@@ -224,6 +224,38 @@ void main() {
     });
   });
 
+  test('a failed transport preflight is recorded inconclusive with '
+      'transport.unreachable, in a payload the backend accepts', () {
+    final s = preflightFailedSummary(
+      ReplayKind.replay,
+      3,
+      'device Pixel (R5CT) cannot reach the replay server at 127.0.0.1:5555',
+      runtime: 'flutter',
+    );
+    expect(exitCodeFor(s), 3);
+    final p = s.runPayload(device: 'Pixel (R5CT)');
+    expect(p['outcome'], 'inconclusive');
+    expect(p['reasonCodes'], ['transport.unreachable']);
+    // backend validateRunInput / runBody: attempts >= 1, reproductions 0,
+    // validAttempts <= attempts, reports <= attempts, codes match the pattern.
+    expect(p['attempts'], 3);
+    expect(p['reproductions'], 0);
+    expect(p['validAttempts'], 0);
+    final reports = (p['details'] as Map)['reports'] as List;
+    expect(reports, hasLength(1));
+    expect((reports.single as Map)['outcome'], 'error');
+    expect(
+      (p['reasonCodes'] as List).every(
+        (c) => RegExp(r'^[A-Za-z][A-Za-z0-9._-]*$').hasMatch(c as String),
+      ),
+      isTrue,
+    );
+    expect(
+      plain(summaryLines(s).join('\n')),
+      contains('replay server unreachable'),
+    );
+  });
+
   group('replayCapsule', () {
     late ReplayServer server;
     late LoadedCapsule loaded;
