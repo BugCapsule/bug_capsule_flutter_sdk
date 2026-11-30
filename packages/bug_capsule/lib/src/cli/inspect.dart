@@ -26,6 +26,7 @@ void printInspect(Capsule c, {int timeline = 40, bool json = false}) {
       '  source     ${m.gitSha == null ? yellow('no git SHA') : m.gitSha!}'
       '${m.dirty == true ? yellow(' (dirty)') : ''}',
     )
+    ..write(m.gitSha == null ? '             ${dim(sourceHint)}\n' : '')
     ..writeln(
       '  platform   ${m.platform.os} ${m.platform.osVersion}  '
       '${m.platform.screenWidth.toStringAsFixed(0)}×${m.platform.screenHeight.toStringAsFixed(0)} @${m.platform.pixelRatio}x'
@@ -249,3 +250,11 @@ String _interaction(BugCapsuleEvent e) {
           '${payload('value')}${payload('payload')}',
   };
 }
+
+/// Why a capsule without a source commit replays with less certainty, and
+/// how the app's builds fix that for the next capsules.
+const sourceHint =
+    'replay runs your current checkout and verify has no baseline to '
+    'conclude FIXED; build the app with BUGCAPSULE_GIT_SHA (Flutter: '
+    r'--dart-define=BUGCAPSULE_GIT_SHA=$(git rev-parse HEAD)), '
+    'release builds included';

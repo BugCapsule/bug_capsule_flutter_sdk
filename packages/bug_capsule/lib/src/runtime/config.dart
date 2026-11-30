@@ -238,6 +238,14 @@ class BugCapsuleConfig {
     return fromEnv.isEmpty ? null : fromEnv == 'true';
   }
 
+  /// Why capsules from this build are not pinned to a clean source commit
+  /// (the `build.gitSha` eligibility reason), or null when they are.
+  String? get sourceGap {
+    if (gitSha == null) return 'BUGCAPSULE_GIT_SHA was not set at build time';
+    if (gitDirty == true) return 'built from a tree with uncommitted changes';
+    return null;
+  }
+
   /// QA UI is opt-in and never shown in Flutter release builds or production
   /// capture mode, even when QA mode or showOverlay is explicitly configured.
   bool get showOverlay =>

@@ -881,6 +881,24 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     if (_warned.add(message)) debugPrint('[bugcapsule] $message');
   }
 
+  /// Says once per session, in every build mode, that capsules from this
+  /// build will be `partial` because the source commit is not pinned: a
+  /// replay then runs whatever checkout is current, and verify has no
+  /// baseline build to conclude FIXED against.
+  void _warnSourceGap() {
+    final gap = config.sourceGap;
+    if (gap == null) return;
+    _warnOnce(
+      config.gitSha == null
+          ? '$gap: capsules from this build are partial (build.gitSha) and '
+                'replay cannot check out the commit that failed. Build every '
+                'build that captures, release builds included, with '
+                r'--dart-define=BUGCAPSULE_GIT_SHA=$(git rev-parse HEAD)'
+          : '$gap (BUGCAPSULE_GIT_DIRTY=true): capsules from this build are '
+                'partial (build.gitSha); build from a clean commit',
+    );
+  }
+
   /// Records into the flight recorder while recording; monitoring derives
   /// breadcrumbs from the same (sanitized) events, also when this session
   /// does not record a capsule.
@@ -1179,6 +1197,7 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     _applyInteractionPolicy(cached);
     _recording = _decideRecording(cached);
     if (_abandoned) return _stopRecording();
+    if (_recording) _warnSourceGap();
 
     for (final integration in integrations) {
       try {
@@ -1827,17 +1846,8 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
         (window.checkpoint.wallClockMs + anchor - window.checkpoint.t);
 
     final eligibility = EligibilityBuilder();
-    if (config.gitSha == null) {
-      eligibility.missing(
-        'build.gitSha',
-        'BUGCAPSULE_GIT_SHA was not set at build time',
-      );
-    } else if (config.gitDirty == true) {
-      eligibility.missing(
-        'build.gitSha',
-        'built from a tree with uncommitted changes',
-      );
-    }
+    final sourceGap = config.sourceGap;
+    if (sourceGap != null) eligibility.missing('build.gitSha', sourceGap);
     if (failure == null) {
       eligibility.missing(
         'failure.assertion',
@@ -2636,6 +2646,8 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
           if (!navigation) 'navigation',
           if (!appState) 'app_state',
         ]),
+        sourcePinned: config.sourceGap == null,
+        sourceGap: config.sourceGap,
       ),
     );
   }

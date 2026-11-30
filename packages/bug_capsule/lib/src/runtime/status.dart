@@ -103,6 +103,8 @@ class BugCapsuleInstrumentationStatus {
     required this.appState,
     required this.integrations,
     required this.missing,
+    this.sourcePinned = false,
+    this.sourceGap,
   });
 
   /// This session records (enabled, sampled in, not switched off).
@@ -127,6 +129,14 @@ class BugCapsuleInstrumentationStatus {
   /// Steps still to set up: `network`, `navigation`, `app_state`.
   final List<String> missing;
 
+  /// The build carries a clean source commit (`BUGCAPSULE_GIT_SHA`, not
+  /// dirty), so replay can build the code that failed. When false, capsules
+  /// are `partial` with a `build.gitSha` gap and [sourceGap] says why.
+  final bool sourcePinned;
+
+  /// The `build.gitSha` eligibility reason for this build, or null.
+  final String? sourceGap;
+
   Map<String, Object?> toJson() => {
     'recording': recording,
     'network': network,
@@ -134,6 +144,8 @@ class BugCapsuleInstrumentationStatus {
     'appState': appState,
     'integrations': integrations,
     'missing': missing,
+    'sourcePinned': sourcePinned,
+    'sourceGap': sourceGap,
   };
 
   @override

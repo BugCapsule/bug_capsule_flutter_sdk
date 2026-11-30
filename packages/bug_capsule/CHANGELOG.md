@@ -1,3 +1,9 @@
+## Unreleased
+
+- Builds without `BUGCAPSULE_GIT_SHA` (or built dirty) now say so: the SDK prints one `[bugcapsule]` line per launch while recording, and `BugCapsule.status.instrumentation` adds `sourcePinned` and `sourceGap`. Capsule eligibility is unchanged (`build.gitSha` stays a non-blocking `partial` gap).
+- `bugcapsule inspect` explains what a capsule without a git SHA loses and how to build with it.
+- README: pass `BUGCAPSULE_GIT_SHA` to production release builds too, not only QA builds.
+
 ## 0.4.1-beta.14 — 2026-11-09
 
 - Refresh the package README with the BugCapsule logo and live build, version, likes and pub points badges.
