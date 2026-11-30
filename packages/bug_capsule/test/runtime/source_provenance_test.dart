@@ -32,7 +32,13 @@ void main() {
     String? gitSha,
     CaptureMode mode = CaptureMode.qa,
     bool enabled = true,
+    double productionSampleRate = 1,
+    BugCapsuleTransport? transport,
   }) async {
+    BugCapsule.debugOverrides = BugCapsuleTestOverrides(
+      storageDirectory: dir,
+      transport: transport,
+    );
     var ran = false;
     await BugCapsule.init(
       config: BugCapsuleConfig(
@@ -41,7 +47,7 @@ void main() {
         mode: mode,
         gitSha: gitSha,
         enabled: enabled,
-        productionSampleRate: 1,
+        productionSampleRate: productionSampleRate,
         autoCaptureOnFailure: false,
       ),
       appRunner: () => ran = true,
@@ -129,8 +135,40 @@ void main() {
     expect(BugCapsule.status.instrumentation.sourcePinned, isFalse);
   });
 
-  test('a build that does not record does not warn', () async {
+  test(
+    'a production launch left out by sampling still warns: the build owner '
+    'must see it on every launch, not one in ten',
+    () async {
+      await start(mode: CaptureMode.production, productionSampleRate: 0);
+      expect(BugCapsule.isRecording, isFalse);
+      expect(provenanceWarnings(), hasLength(1));
+      expect(BugCapsule.status.instrumentation.sourcePinned, isFalse);
+    },
+  );
+
+  test('enabled: false does not warn', () async {
     await start(enabled: false);
+    expect(BugCapsule.isRecording, isFalse);
+    expect(provenanceWarnings(), isEmpty);
+  });
+
+  test('a cached kill switch does not warn', () async {
+    final transport = _Transport()..enabled = false;
+    await start(transport: transport);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(transport.fetches, greaterThan(0));
+    await BugCapsule.resetForTest();
+    logs.clear();
+
+    transport.offline = true;
+    await start(transport: transport);
+    expect(BugCapsule.isRecording, isFalse);
+    expect(provenanceWarnings(), isEmpty);
+  });
+
+  test('consent off does not warn', () async {
+    await BugCapsule.setCollectionEnabled(false);
+    await start();
     expect(BugCapsule.isRecording, isFalse);
     expect(provenanceWarnings(), isEmpty);
   });
@@ -140,4 +178,34 @@ void main() {
     expect(i.sourcePinned, isFalse);
     expect(i.sourceGap, isNull);
   });
+}
+
+class _Transport implements BugCapsuleTransport {
+  bool enabled = true;
+  bool offline = false;
+  int fetches = 0;
+
+  @override
+  Future<ConfigFetchResult> fetchConfig() async {
+    fetches++;
+    if (offline) return const ConfigFetchFailed('offline');
+    return ConfigFetched(
+      RemoteCaptureConfig(
+        enabled: enabled,
+        sampleRate: 1,
+        maxCapsuleBytes: 5 * 1024 * 1024,
+        captureNetworkBodies: false,
+        redactKeys: const [],
+        configTtlSeconds: 300,
+        fetchedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
+  @override
+  Future<UploadResult> upload(List<int> bytes) async =>
+      const UploadResult(UploadStatus.uploaded, serverId: 'srv-1');
+
+  @override
+  void close() {}
 }

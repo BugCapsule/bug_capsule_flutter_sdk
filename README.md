@@ -213,7 +213,9 @@ flutter build appbundle --dart-define=BUGCAPSULE_GIT_SHA=$(git rev-parse HEAD)
 ```
 
 When it is missing, the SDK prints a `[bugcapsule] BUGCAPSULE_GIT_SHA was not
-set at build time` line once per launch while recording, and
+set at build time` line once per launch whenever capture is enabled (also
+on production launches that sampling leaves out; not with `enabled: false`,
+collection switched off or the kill switch on), and
 `BugCapsule.status.instrumentation.sourcePinned` is false with the reason in
 `sourceGap`.
 

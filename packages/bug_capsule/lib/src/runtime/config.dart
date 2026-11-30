@@ -2,6 +2,7 @@ import 'patch_binding.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show ErrorWidgetBuilder;
 import '../core/core.dart';
+import '../core/source_gap.dart' show sourceGapReason;
 
 import 'backend.dart' show OutboxLimits;
 import 'monitoring/options.dart';
@@ -240,11 +241,7 @@ class BugCapsuleConfig {
 
   /// Why capsules from this build are not pinned to a clean source commit
   /// (the `build.gitSha` eligibility reason), or null when they are.
-  String? get sourceGap {
-    if (gitSha == null) return 'BUGCAPSULE_GIT_SHA was not set at build time';
-    if (gitDirty == true) return 'built from a tree with uncommitted changes';
-    return null;
-  }
+  String? get sourceGap => sourceGapReason(gitSha, dirty: gitDirty);
 
   /// QA UI is opt-in and never shown in Flutter release builds or production
   /// capture mode, even when QA mode or showOverlay is explicitly configured.
