@@ -528,6 +528,36 @@ final verdictCases = <Map<String, Object?>>[
     'reports': [_repro, _error],
   },
   {
+    'name':
+        'replay server unreachable is inconclusive with transport.unreachable',
+    'kind': 'replay',
+    'requested': 3,
+    'reports': [
+      {
+        'outcome': 'error',
+        'expectedSignature': _sig,
+        'message':
+            'could not load capsule: SocketException: Connection refused '
+            '(OS Error: Connection refused, errno = 111), '
+            'address = 127.0.0.1, port = 40112',
+      },
+      {
+        'outcome': 'error',
+        'expectedSignature': _sig,
+        'message':
+            'could not load capsule: SocketException: Connection refused '
+            '(OS Error: Connection refused, errno = 111), '
+            'address = 127.0.0.1, port = 40113',
+      },
+      {
+        'outcome': 'error',
+        'expectedSignature': _sig,
+        'message':
+            'could not load capsule: Bad state: capsule download failed: HTTP 410',
+      },
+    ],
+  },
+  {
     'name': 'replay missing attempt',
     'kind': 'replay',
     'requested': 3,
