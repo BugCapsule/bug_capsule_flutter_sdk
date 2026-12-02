@@ -1,5 +1,5 @@
 group = "dev.bugcapsule.bug_capsule_native"
-version = "0.1.1"
+version = "0.1.2"
 
 // The BugCapsule Android SDK release with dev.bugcapsule.android.embedding.CrashBridge.
 val bugCapsuleAndroidVersion = "0.4.1"

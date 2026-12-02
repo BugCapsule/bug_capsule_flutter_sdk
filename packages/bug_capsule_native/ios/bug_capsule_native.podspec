@@ -6,7 +6,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'bug_capsule_native'
-  s.version          = '0.1.1'
+  s.version          = '0.1.2'
   s.summary          = 'Native crash reporting for BugCapsule in Flutter apps.'
   s.description      = <<-DESC
 Signal and Mach crashes, app hangs and MetricKit diagnostics through the BugCapsule iOS SDK (Swift Package Manager builds).

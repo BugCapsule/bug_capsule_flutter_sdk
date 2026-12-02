@@ -1,3 +1,8 @@
+## 0.4.3 — 2026-12-02
+
+- Add the missing transport.unreachable replay verdict conformance case.
+- Update native crash reporting installation guidance to bug_capsule_native 0.1.2.
+
 ## 0.4.2 — 2026-11-30
 
 - Builds without `BUGCAPSULE_GIT_SHA` (or built dirty) now say so: the SDK prints one `[bugcapsule]` line per launch whenever capture is enabled (also on production launches left out by sampling; not with `enabled: false`, collection off or the kill switch on), and `BugCapsule.status.instrumentation` adds `sourcePinned` and `sourceGap`. Capsule eligibility is unchanged (`build.gitSha` stays a non-blocking `partial` gap); session and crash capsules take the reason from one shared source.
