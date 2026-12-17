@@ -1,3 +1,7 @@
+## 0.5.0-rc.1 — 2026-12-18
+
+- Distinguish failure scenarios within a session. Check coverage before sending queued recordings. Older servers continue to receive uploads.
+
 ## 0.4.3 — 2026-12-02
 
 - Add the missing transport.unreachable replay verdict conformance case.
