@@ -1,4 +1,4 @@
-## 0.1.3-rc.1 — 2026-12-18
+## 0.1.3 — 2026-12-18
 
 - Allow the scenario-aware 0.5 SDK in Flutter applications.
 

@@ -2,7 +2,7 @@ group = "dev.bugcapsule.bug_capsule_native"
 version = "0.1.2"
 
 // The BugCapsule Android SDK release with dev.bugcapsule.android.embedding.CrashBridge.
-val bugCapsuleAndroidVersion = "0.4.1"
+val bugCapsuleAndroidVersion = "0.5.0"
 
 buildscript {
     val kotlinVersion = "2.4.0"
