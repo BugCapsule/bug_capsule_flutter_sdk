@@ -1,3 +1,7 @@
+## 0.1.3 — 2026-12-18
+
+- Allow the scenario-aware 0.5 SDK in Flutter applications.
+
 ## 0.1.2 — 2026-12-02
 
 - Update the pinned iOS SDK to 0.4.3 so monitoring flush deadlines are honored even when a transport ignores cancellation.

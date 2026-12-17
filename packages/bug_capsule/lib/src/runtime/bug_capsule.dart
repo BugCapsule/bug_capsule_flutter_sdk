@@ -740,23 +740,45 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
   }
 
   /// Loads the exact patch of a replay attempt. Returns why it can't run.
-  Future<String?> _pinPatch(ReplayChannel channel, Capsule capsule, ReplaySettings settings) async {
+  Future<String?> _pinPatch(
+    ReplayChannel channel,
+    Capsule capsule,
+    ReplaySettings settings,
+  ) async {
     final preparationFailure = _patchPreparationFailure;
-    if (preparationFailure != null) return 'patch.unavailable: $preparationFailure';
+    if (preparationFailure != null) {
+      return 'patch.unavailable: $preparationFailure';
+    }
     final binding = config.patchBinding;
     _patchRead = true;
     if (binding != null) {
       try {
-        final bundle = settings.patchArtifact ? await channel.fetchPatchFile(ReplayProtocol.patchPath) : null;
-        final keyring = settings.patchKeyring ? await channel.fetchPatchFile(ReplayProtocol.keyringPath) : null;
-        final signature = settings.patchKeyring ? await channel.fetchPatchFile(ReplayProtocol.keyringSignaturePath) : null;
-        _pinnedPatch = await binding.pinForReplay(bundle, keyring: keyring, keyringSignature: signature);
+        final bundle = settings.patchArtifact
+            ? await channel.fetchPatchFile(ReplayProtocol.patchPath)
+            : null;
+        final keyring = settings.patchKeyring
+            ? await channel.fetchPatchFile(ReplayProtocol.keyringPath)
+            : null;
+        final signature = settings.patchKeyring
+            ? await channel.fetchPatchFile(ReplayProtocol.keyringSignaturePath)
+            : null;
+        _pinnedPatch = await binding.pinForReplay(
+          bundle,
+          keyring: keyring,
+          keyringSignature: signature,
+        );
       } catch (e) {
         return 'patch.unavailable: $e';
       }
     }
-    return patchPreflight(manifest: capsule.manifest, settings: settings, hasBinding: binding != null, running: _pinnedPatch);
+    return patchPreflight(
+      manifest: capsule.manifest,
+      settings: settings,
+      hasBinding: binding != null,
+      running: _pinnedPatch,
+    );
   }
+
   final List<BugCapsuleIntegration> integrations;
   final BugCapsuleTestOverrides? _overrides;
   final Random _random;
@@ -837,6 +859,7 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
   bool _checkpointBusy = false;
   FailureRecord? lastFailure;
   final Set<String> _capturedSignatures = {};
+  int _scenarioHint = 0;
   final Set<String> _seenSignatures = {};
   int _capsulesWritten = 0;
   final Set<int> suppressedPointers = {};
@@ -903,6 +926,21 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     final clean = _sanitizeEvent(type, data);
     if (clean == null) return;
     if (crumb) _guard(() => hub.onRecorded(type, clean));
+    if (recorder != null &&
+        const {
+          EventTypes.action,
+          EventTypes.route,
+          EventTypes.http,
+        }.contains(type)) {
+      _scenarioHint = Object.hash(
+        type,
+        clean['id'],
+        clean['location'],
+        clean['method'],
+        clean['url']?.toString().split('?').first,
+        clean['status'],
+      );
+    }
     recorder?.add(now(), type, clean);
   }
 
@@ -1790,10 +1828,11 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     record(EventTypes.failure, failure.toJson()..remove('stack'));
     lastFailure = failure;
     _guard(() => _journal?.flush());
-    if (!_seenSignatures.add(failure.signature)) return null;
+    final key = '${failure.signature}:$_scenarioHint';
+    if (!_seenSignatures.add(key)) return null;
     if (!config.autoCaptureOnFailure) return null;
     if (_capsulesWritten >= config.maxCapsulesPerSession) return null;
-    if (!_capturedSignatures.add(failure.signature)) return null;
+    if (!_capturedSignatures.add(key)) return null;
     final queued = Completer<String?>();
     // Let the failure settle (error widgets, follow-up events) before writing.
     Timer(const Duration(milliseconds: 300), () {
@@ -2082,6 +2121,9 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
               );
       }
       return await outbox.flush(
+        admission: transport is BugCapsuleBackendClient
+            ? transport.admission
+            : null,
         upload: (bytes) async {
           final result = await transport.upload(bytes);
           if (result.status == UploadStatus.uploaded) {
@@ -2458,7 +2500,9 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     }
     replay.precheck();
     interactions.replay = replay.interactions;
-    final blocked = await _pinPatch(channel, capsule, settings) ?? replay.preflight(_interactionAdapters);
+    final blocked =
+        await _pinPatch(channel, capsule, settings) ??
+        replay.preflight(_interactionAdapters);
     replay.patch = _patchIdentity;
     if (blocked != null) {
       await channel.report(

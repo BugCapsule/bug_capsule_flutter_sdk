@@ -59,13 +59,13 @@ timing, so races and data-dependent bugs come back.
 
 ## Install
 
-Current Flutter SDK release: [0.4.3](https://pub.dev/packages/bug_capsule/versions/0.4.3).
+Current Flutter SDK release: [0.5.0](https://pub.dev/packages/bug_capsule/versions/0.5.0).
 This release warns when a capturing build has no `BUGCAPSULE_GIT_SHA`, and the
 CLI records a replay whose device cannot reach the replay server as
 `inconclusive` (`transport.unreachable`). Rebuild your app after upgrading.
 
 ```bash
-flutter pub add bug_capsule:^0.4.3
+flutter pub add bug_capsule:^0.5.0
 ```
 
 Everything ships in this one package, with one import:
@@ -464,7 +464,7 @@ More: [docs.bugcapsule.com/monitoring](https://docs.bugcapsule.com/monitoring.ht
 
 ```yaml
 dependencies:
-  bug_capsule: ^0.4.3
+  bug_capsule: ^0.5.0
   bug_capsule_native: ^0.1.2
 ```
 

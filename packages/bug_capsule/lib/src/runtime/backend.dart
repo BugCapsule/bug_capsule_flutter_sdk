@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+
 import '../core/core.dart' show CrashJournals, EnvelopeResponse;
 import 'config.dart';
 import 'remote_config.dart';
@@ -109,6 +110,44 @@ class BugCapsuleBackendClient
     } finally {
       client.close(force: true);
     }
+  }
+
+  Future<UploadResult?> admission(String capsuleId) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      const limit = Duration(seconds: 5);
+      final req = await client
+          .postUrl(_uri('/v1/capture-admission'))
+          .timeout(limit);
+      req.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${config.ingestKey}',
+      );
+      req.headers.contentType = ContentType.json;
+      req.add(utf8.encode(jsonEncode({'capsuleId': capsuleId})));
+      final res = await req.close().timeout(limit);
+      if (res.statusCode != 200) return null;
+      final action = _tryJson(
+        await utf8.decodeStream(res).timeout(limit),
+      )?['action'];
+      if (action == 'skip') {
+        return const UploadResult(
+          UploadStatus.uploaded,
+          message: 'scenario_covered',
+        );
+      }
+      if (action == 'retry') {
+        return const UploadResult(
+          UploadStatus.retryLater,
+          message: 'scenario_reserved',
+        );
+      }
+    } catch (_) {
+      // Older backends still accept uploads.
+    } finally {
+      client.close(force: true);
+    }
+    return null;
   }
 
   @override
@@ -526,6 +565,7 @@ class UploadOutbox {
     required Future<UploadResult> Function(List<int> bytes) upload,
     required bool Function() allowed,
     String? onlyId,
+    Future<UploadResult?> Function(String)? admission,
   }) async {
     while (_flushing != null) {
       await _flushing;
@@ -533,7 +573,7 @@ class UploadOutbox {
     final done = Completer<void>();
     _flushing = done.future;
     try {
-      return await _flushOnce(upload, allowed, onlyId);
+      return await _flushOnce(upload, allowed, onlyId, admission);
     } finally {
       _flushing = null;
       done.complete();
@@ -544,6 +584,7 @@ class UploadOutbox {
     Future<UploadResult> Function(List<int>) upload,
     bool Function() allowed,
     String? onlyId,
+    Future<UploadResult?> Function(String)? admission,
   ) async {
     UploadResult? mine;
     final retryAt = _retryAt;
@@ -573,7 +614,9 @@ class UploadOutbox {
         await _lock.run(() => _deleteQuietly(entry.file));
         continue;
       }
-      final result = await upload(bytes);
+      final decision = await admission?.call(entry.capsuleId);
+      if (_closed || !allowed()) break;
+      final result = decision ?? await upload(bytes);
       if (entry.capsuleId == onlyId) mine = result;
       if (result.status == UploadStatus.retryLater) {
         _attempts.update(entry.capsuleId, (n) => n + 1, ifAbsent: () => 1);
