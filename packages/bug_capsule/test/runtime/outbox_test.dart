@@ -29,6 +29,21 @@ void main() {
     for (final e in await o.entries()) e.capsuleId,
   ];
 
+  test('scenario coverage consumes only the covered recording', () async {
+    final box = await open();
+    await box.enqueue('covered', capsuleBytes(100));
+    now = now.add(const Duration(seconds: 1));
+    await box.enqueue('waiting', capsuleBytes(100));
+    await box.flush(
+      allowed: () => true,
+      upload: (_) async => fail('binary upload was not requested'),
+      admission: (id) async => UploadResult(
+        id == 'covered' ? UploadStatus.uploaded : UploadStatus.retryLater,
+      ),
+    );
+    expect(await ids(box), ['waiting']);
+  });
+
   test(
     'repeated offline sessions never exceed the count, byte and age limits',
     () async {
