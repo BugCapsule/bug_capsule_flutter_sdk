@@ -24,6 +24,11 @@ with tempfile.TemporaryDirectory(prefix='bugcapsule-cli-') as tmp:
     for folder in ['cli', 'core']:
         shutil.copytree(source / 'lib' / 'src' / folder, stage / 'lib' / 'src' / folder)
     shutil.copy2(source / 'lib' / 'src' / 'version.dart', stage / 'lib' / 'src' / 'version.dart')
+    # Core redaction also uses the pure Dart Experience normalizer.
+    privacy = Path('lib/src/experience')
+    (stage / privacy).mkdir()
+    for module in ['privacy.dart', 'nfc.dart', 'nfc_data.dart', 'nfkc_names.dart']:
+        shutil.copy2(source / privacy / module, stage / privacy / module)
     (stage / 'bin').mkdir()
     (stage / 'bin' / 'bugcapsule.dart').write_text((source / 'bin' / 'bugcapsule.dart').read_text().replace('package:bug_capsule/', 'package:bugcapsule_standalone/'))
     subprocess.run(['dart', 'pub', 'get'], cwd=stage, check=True)
