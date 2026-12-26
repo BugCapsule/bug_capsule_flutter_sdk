@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'bug_capsule_patch'
-  s.version          = '0.1.0'
+  s.version          = '0.2.0'
   s.summary          = 'BugCapsule patch runtime.'
   s.homepage         = 'https://bugcapsule.com'
   s.license          = { :type => 'Proprietary' }

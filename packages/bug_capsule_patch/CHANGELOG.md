@@ -1,3 +1,7 @@
+## 0.2.0
+
+- Support BugCapsule 0.5.x on Android and iOS. Requires Dart 3.10 and Flutter 3.41 or later.
+
 ## 0.1.0
 
 - Stable release for BugCapsule 0.4.1.

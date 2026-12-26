@@ -1,3 +1,7 @@
+## 0.5.1 — 2026-12-27
+
+- Check module and surface contracts before signing patches. Treat native build files and compiled Dart paths as binary changes during patch classification.
+
 ## 0.5.0 — 2026-12-18
 
 - Distinguish failure scenarios within a session. Check coverage before sending queued recordings. Older servers continue to receive uploads.
