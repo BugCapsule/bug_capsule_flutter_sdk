@@ -19,7 +19,7 @@ export 'monitoring/trace_headers.dart';
 export 'ids.dart';
 export 'network.dart';
 export 'interactions.dart';
-export 'redaction.dart';
+export 'redaction.dart' hide RedactorPrechecks;
 export 'replay_protocol.dart';
 export 'typed_value.dart';
 export 'verdict.dart';

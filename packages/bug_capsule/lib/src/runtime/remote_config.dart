@@ -25,6 +25,7 @@ class RemoteCaptureConfig {
     this.tracePropagationTargets,
     this.disabledAdapters = const [],
     this.maxInteractionPayloadBytes,
+    this.experience,
   });
 
   /// Parses the `/v1/sdk/config` body (or the cache file). Throws
@@ -79,8 +80,26 @@ class RemoteCaptureConfig {
       maxInteractionPayloadBytes: field<int>(
         'maxInteractionPayloadBytes',
       )?.clamp(0, 64 * 1024),
+      // Lenient on purpose: a malformed block turns Experience Analytics off
+      // and must never invalidate the capture config older features use.
+      experience: switch (j['experience']) {
+        final Map<Object?, Object?> m => _jsonObject(m),
+        _ => null,
+      },
     );
   }
+
+  /// A JSON-safe deep copy (string keys only).
+  static Map<String, Object?> _jsonObject(Map<Object?, Object?> m) => {
+    for (final e in m.entries)
+      if (e.key is String) e.key as String: _jsonValue(e.value),
+  };
+
+  static Object? _jsonValue(Object? v) => switch (v) {
+    final Map<Object?, Object?> m => _jsonObject(m),
+    final List<Object?> l => [for (final x in l) _jsonValue(x)],
+    _ => v,
+  };
 
   final bool enabled;
   final double sampleRate;
@@ -115,6 +134,11 @@ class RemoteCaptureConfig {
   /// Lowers the per-payload limit of interaction adapters (never raises it).
   final int? maxInteractionPayloadBytes;
 
+  /// The project's Experience Analytics block, as sent (read by
+  /// `BugCapsuleExperience`). Null when the backend left it out: older
+  /// backends and projects without the feature, which then stays off.
+  final Map<String, Object?>? experience;
+
   Map<String, Object?> toJson() => {
     'enabled': enabled,
     'sampleRate': sampleRate,
@@ -131,6 +155,8 @@ class RemoteCaptureConfig {
     'tracePropagationTargets': tracePropagationTargets,
     'disabledAdapters': disabledAdapters,
     'maxInteractionPayloadBytes': ?maxInteractionPayloadBytes,
+    // Only when present, so caches of apps without it stay byte-identical.
+    'experience': ?experience,
   };
 }
 
