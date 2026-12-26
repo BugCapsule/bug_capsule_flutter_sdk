@@ -18,24 +18,26 @@ The CLI keeps the session only in the process environment and sends `X-BugCapsul
 
 ## Prepare and build
 
-Install a reviewed patch-engine checkout locally and a Node version capable of running its TypeScript tools (Node 22.18+ or a newer supported release). Set `BUGCAPSULE_PATCH_ENGINE`, `--engine`, or `engine` in `bugcapsule.patch.json`. `doctor` runs the actual capability tool, not just an executable-presence check.
+The CLI includes the patch compiler. Install Node 22.18+ or a newer supported release to run its TypeScript tools. To use a reviewed local engine checkout, set `BUGCAPSULE_PATCH_ENGINE`, `--engine`, or `engine` in `bugcapsule.patch.json`. `doctor` runs the actual capability tool, not just an executable-presence check.
 
 ```sh
-bugcapsule patch doctor --engine /path/to/bug_capsule_patch_engine --online --json
+bugcapsule patch doctor --online --json
 bugcapsule patch init --platform flutter
 bugcapsule patch base register base-manifest.json --json
-bugcapsule patch classify --engine /path/to/bug_capsule_patch_engine \
+bugcapsule patch classify \
   --registered patch/registered.json --repo . --base-rev BASE_COMMIT --json
-bugcapsule patch build --engine /path/to/bug_capsule_patch_engine \
+bugcapsule patch build \
   --base INSTALLED_BASE_ID --source patch/modules --repo . --base-rev BASE_COMMIT \
   --project PROJECT_UUID --patch-id coupon-fix --sequence 1 --profile internal \
   --key /secure/location/author.pem --key-id author-key --out /tmp/coupon.bcpatch --json
-bugcapsule patch inspect /tmp/coupon.bcpatch --engine /path/to/bug_capsule_patch_engine --json
+bugcapsule patch inspect /tmp/coupon.bcpatch --json
 ```
 
 `init` creates `bugcapsule.patch.json`, an empty registered-contract inventory, and a module directory. It refuses to overwrite existing configuration. Populate the inventory from the installed binary and integrate the platform SDK binding; initialization is not proof that an application supports patches. The registered base manifest contains `applicationId`, `platform` (`flutter_android`, `flutter_ios`, `android`, `ios`), `baseBuildId`, `appVersion` and `modules`; optional surfaces, native dependencies, permissions, capability hash and provenance use the backend base contract.
 
 `build` reads the immutable base from the backend and verifies its capability and host-ABI hashes against the installed engine. It requires a clean committed checkout and the selected `--head-rev` (default `HEAD`) to be the actual checkout HEAD. It classifies **all** changed paths between `--base-rev` and head, stops on `STORE_RELEASE_REQUIRED` or `UNKNOWN`, and refuses to omit any classified patchable file. `.bpl` modules are selected recursively under `--source`; surface documents and assets must be selected explicitly with repeatable `--surface` and `--asset`. An unsupported classification cannot be overridden by those flags. Files outside the classified repository and existing output paths are refused.
+
+Keep README, documentation, image, golden and CI edits outside the range from `--base-rev` to `--head-rev`. These changes can return `UNKNOWN` and stop the build. For example, branch from the installed base and cherry-pick only the patch commits. A separate documentation commit inside the range still counts. Review custom build settings if test files ship as assets or compile into the app.
 
 The default profile is `internal`, with Git-bound source provenance. The engine compiles and signs the artifact; the CLI does not implement another compiler or signature format. The build emits `<artifact>.source-diff.json` only when the engine's signed source commit matches the selected head. Explicit `development` artifacts have content-bound development provenance and receive no fabricated commit-bound source review. A development artifact's transport tests do not establish production qualification.
 
