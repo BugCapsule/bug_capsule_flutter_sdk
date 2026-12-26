@@ -1,6 +1,6 @@
 {
   "engineRepository": "https://github.com/BugCapsule/bug_capsule_patch_enigne",
-  "engineCommit": "9cd7b627a55bc30363c811ddcb16fc7da2256623",
+  "engineCommit": "08703f56439cf0108773973148cc6b0a7b162fc2",
   "nodeMinimumMajor": 24,
   "files": {
     "compiler/package.json": {
@@ -36,20 +36,20 @@
       "bytes": 33
     },
     "tools/bcpatch.ts": {
-      "sha256": "c3ff0f92438105159b6f2805bb0148051c1f82c3a41f20ef26ab0fe66b855ec6",
-      "bytes": 9697
+      "sha256": "3cb8ddf54ea66fb933c175c404ec735a71fe39ddada9214c387f6b5f99da4fcd",
+      "bytes": 9802
     },
     "tools/classify.ts": {
-      "sha256": "700304b8a4ef71110d4b8c63f0ecd85150c636c6c0c732ad491a780e31cdd3e5",
-      "bytes": 9280
+      "sha256": "b43bdb42a38d05877e536240369edc26bcf181c76ce52ff5ddb9e5cf8a3040da",
+      "bytes": 7713
     },
     "tools/lib.ts": {
       "sha256": "08ade301101b41e00534ef5b727373734b9cbb796b946fa20a0d4a46829a0211",
       "bytes": 18246
     },
     "tools/provenance.ts": {
-      "sha256": "f6f51922e616b5faa8f107062345e3c4437c1dcc31514f1da24ec638fb375e45",
-      "bytes": 6814
+      "sha256": "ddc41519f7bd46d14bf8a4002144c501a1ed8d1a31d54ed0439c14a8f3ee2382",
+      "bytes": 6888
     }
   }
 }
