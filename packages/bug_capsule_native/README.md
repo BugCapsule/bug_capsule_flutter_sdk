@@ -16,8 +16,8 @@ they show up in the same issues and sessions as your Dart errors.
 
 ```yaml
 dependencies:
-  bug_capsule: ^0.5.0
-  bug_capsule_native: ^0.1.3
+  bug_capsule: ^0.6.0
+  bug_capsule_native: ^0.1.4
 ```
 
 That's all: Flutter registers the plugin before `main`, and `BugCapsule.init`

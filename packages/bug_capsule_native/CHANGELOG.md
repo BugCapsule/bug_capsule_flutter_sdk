@@ -1,3 +1,7 @@
+## 0.1.4 — 2026-12-27
+
+Support bug_capsule 0.6.0. Update native crash bridge dependencies.
+
 ## 0.1.3 — 2026-12-18
 
 - Allow the scenario-aware 0.5 SDK in Flutter applications.

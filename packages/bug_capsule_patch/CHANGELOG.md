@@ -1,3 +1,7 @@
+## 0.2.1 — 2026-12-27
+
+Support bug_capsule 0.6.0 with the verified Android and iOS runtime from 0.2.0.
+
 ## 0.2.0
 
 - Support BugCapsule 0.5.x on Android and iOS. Requires Dart 3.10 and Flutter 3.41 or later.
