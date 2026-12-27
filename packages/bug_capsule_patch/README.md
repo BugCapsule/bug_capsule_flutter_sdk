@@ -6,11 +6,11 @@ does not replace arbitrary Dart code, install plugins or change permissions.
 
 ```yaml
 dependencies:
-  bug_capsule: ^0.5.0
-  bug_capsule_patch: ^0.2.0
+  bug_capsule: ^0.6.0
+  bug_capsule_patch: ^0.2.1
 ```
 
-Requires Dart 3.10+, Flutter 3.41+ (the minimums of `bug_capsule` 0.5.0), Android API 23+ or iOS 15+. The package includes
+Requires Dart 3.10+, Flutter 3.41+ (the minimums of `bug_capsule` 0.6.0), Android API 23+ or iOS 15+. The package includes
 Android arm64-v8a, armeabi-v7a and x86_64 libraries, iOS arm64, and iOS simulator
 arm64/x86_64. Try it in an isolated test application first.
 
