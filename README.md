@@ -780,6 +780,232 @@ continue through reporting without replacing healthy UI. Native process crashes
 cannot display an in-process fallback. Recovery of application state remains the
 app's responsibility.
 
+## Experience Analytics (opt-in)
+
+Product analytics for ordinary sessions (screens, taps, gestures, scrolls,
+navigation, errors, freezes, custom events and outcomes) plus an optional,
+separately sampled visual **session recording** of masked frames. It is off by
+default and independent of capsules: capture, monitoring, replay and their
+defaults are unchanged whether or not you use it. It needs a backend and a
+project with Experience Analytics enabled; with an older backend, or a project
+without it, it stays off and sends nothing.
+
+```dart
+BugCapsule.init(
+  config: const BugCapsuleConfig(token: 'bcsdk.v1.…'),
+  appRunner: () async {
+    await BugCapsuleExperience.start(); // nothing is captured yet
+    runApp(MaterialApp(
+      navigatorObservers: [BugCapsuleNavigatorObserver()], // screens
+      home: const HomePage(),
+    ));
+  },
+);
+
+// After the user agreed (stored on the device; both purposes start off):
+await BugCapsuleExperience.setConsent(analytics: true, recording: false);
+
+BugCapsuleExperience.setScreenName('checkout/payment'); // optional override
+BugCapsuleExperience.track('coupon_applied', {'plan': 'pro'});
+BugCapsuleExperience.outcome('checkout', OutcomeStatus.success);
+BugCapsuleExperience.identify('user-123'); // forward only, see below
+BugCapsuleExperience.reset();              // logout / account switch
+await BugCapsuleExperience.stop();         // stop and delete queued data
+```
+
+Something is captured only when all of these hold: `start()` ran after
+`BugCapsule.init`; the user granted `analytics`; BugCapsule collection is on
+(`setCollectionEnabled`); and the fetched project config enables it.
+`BugCapsuleExperience.status` says which one is missing.
+
+- **Consent.** Two purposes, `analytics` and `recording`; recording needs
+  analytics. Withdrawing one stops it at once and deletes what it had queued.
+  `setCollectionEnabled(false)` and `clearLocalData()` also delete queued
+  Experience Analytics data (`clearLocalData` keeps the consent choice).
+- **Identity.** `identify` applies from that moment on, never to earlier
+  events, also when it is called before the project settings arrived (it
+  then waits in place with the other buffered events). A different user id (or `reset`) ends the session and starts a new
+  one with a new device id, so two accounts on one device are never joined.
+  The id is sent only when the project enables identity, and the server stores
+  a keyed hash.
+- **Screens.** From `BugCapsuleNavigatorObserver` (page routes; dialogs are not
+  screens) or `BugCapsuleGoRouter` (route patterns such as `/product/:id`).
+  Keys follow the backend's canonical form and are sent with
+  `routeMode: native`: whitespace becomes one space (never `-`), case is
+  kept, percent-encoding is decoded; in routes starting with `/` the query
+  and fragment are dropped, while plain names keep `#` and `?`. Numbers (in
+  any digit script), UUIDs and other ids become `:id`; segments that carry a
+  secret become `:redacted`: card numbers (13–19 digits passing the Luhn
+  check, in any digit script, with separators of 1–3 characters between
+  digit groups, where an HTML or JS whitespace escape such as `&nbsp;` or
+  `\u0020` counts as one character, also behind one or two
+  percent-encodings), one-time codes,
+  emails, phone numbers, tokens and password-like values (8+ characters with
+  a letter, a digit and a symbol). In a `name=value` pair with a secret name
+  (`password=…`, `pin=…`, `session=…`, `sms.code=…`) the name is kept and the
+  value becomes `:redacted` (`[REDACTED]` in property values). A pair is
+  recognised by position, not spelling: a name (also full-width or with
+  soft hyphens), optional index groups (`user[password]`, `password[0]`),
+  then `=`, `==`, `：`, `＝`, `:`, `=>` or `->` (spaces allowed), also
+  written as an HTML or JS escape (`&#61;`, `&equals;`, `\u003d`, `&#58;`,
+  `\u003a`) or behind three percent-encodings, with invisible format
+  characters (right-to-left marks, zero-width spaces) anywhere around it,
+  and with the value quoted or not. Digits glued to the name do not hide it
+  (`pin1234=…`, `password2: …`). In a key, `password:/x` makes the next
+  segment the value. In labels and property values an unquoted value ends
+  before the next secret pair glued to it (`password=x/token="v"` redacts
+  both values on their own), and a value that ends in `=` or `:` right
+  before a quoted string takes that string too (fail closed). The pair
+  boundary also covers `| + # ?`, tab and every invisible format character.
+  A value that is or ends in an auth scheme word takes the token after it
+  (`password=x/Bearer abc…`), and up to three punctuation characters or a
+  string prefix before a quote (`password=("v")`, `password=r"v"`,
+  `password=@"v"`, also for your own extra keys) are kept while the quoted
+  value is redacted. A label or property value longer than 1,024 UTF-16
+  units is sent as `[REDACTED]`, and screen and element keys are cut to
+  1,024 units before they are normalized, so `track()` stays fast on any
+  input. No scrubbing runs on the UI isolate: `track`, `outcome`,
+  `setScreenName`, route changes and taps only copy their values (cut at
+  1,024 units) and queue them; a long-lived background isolate scrubs them
+  (on the web, one value per idle slot between frames), and the events are
+  added in their original order. Until then the raw values exist only in
+  memory: they are never written to disk or sent, and they are discarded
+  when capture stops or consent is withdrawn. Each event has a 250 ms scrub
+  budget there: properties left when it runs out are dropped, and a screen
+  view or tap whose key took longer, or that could not be scrubbed, is
+  dropped. `BugCapsuleExperience.status` reports both counts
+  (`propsDroppedBudget`, `eventsDroppedBudget`); they stay on the device. Secret names
+  also include `refresh`, `access`, `sig`,
+  `key` and anything containing `csrf`, `xsrf` or `signature`. Plain words
+  such as `Reset password` or a bare `password` id are kept, and so is a
+  plain word after an auth scheme (`Token balance`, `Basic Settings`); a
+  token-shaped value after a scheme word in any casing (`bEaReR abc123…`),
+  and any value after an `Authorization` name in any code spelling, is
+  redacted. Card numbers that mix digit scripts are found too. An element
+  label that any of these rules would change is not sent. Keys and values
+  are sent exactly
+  as the backend would store them: normalizing them again changes nothing,
+  and a length cut never splits a `:redacted`, `[REDACTED]` or `:id`
+  marker. The app's own redaction rules (`Redactor` extra keys and
+  patterns) still apply on top of labels and property values, including
+  patterns that span the space after a scheme word (`Token [a-z]+`); a
+  pair they match is redacted through the end of its value (a quoted value
+  with its quotes), so a marker is never followed by the text it hides. On
+  Flutter they also apply to screen keys: a segment they would change is
+  sent as `:redacted` (the iOS and Android SDKs apply only the shared
+  rules there, so with an app pattern the same screen name can be
+  `:redacted` on Flutter and kept on native). Capsule, crash and network
+  redaction is unchanged. Event and outcome names that carry a secret are
+  refused.
+
+  The shared rules do not catch everything. These residuals are accepted
+  and are the same on every BugCapsule SDK and on the server, so a label,
+  key or value of these shapes can be sent: a secret name in another
+  language or spelled with look-alike letters (`pasѕword` with a Cyrillic
+  `ѕ`); a one-time code in non-ASCII digits glued to its name with no
+  separator (`otp-١٢٣٤٥٦`); digit groups joined by 4 or more separator
+  characters; and, in keys only, a value after the semantic prefixes
+  `testid:`, `bc:`, `action:`, `key:`, `id:`, `type:` and `role:`
+  (`key:checkout`). Do not put secrets in widget keys, screen names,
+  labels or property values.
+  `ExperienceOptions.screenNameMapper` renames them.
+- **Interactions.** Taps, double taps, long presses and swipes come from
+  pointer events (a drag is never a tap; a drag over a list is a scroll).
+  Elements are identified by a `ValueKey<String>`, a Semantics `identifier`,
+  or else their widget type plus a hash of their position in the tree, never
+  by their text (`captureElementText` is off by default and also needs the
+  project setting). Use identifier-like keys (`checkout_pay`, `cart.item`):
+  a key value with spaces or other characters that could be UI text is sent
+  only as a hash.
+- **Custom events and outcomes.** Property keys must be on the project's
+  allowlist; sensitive keys are dropped and values are redacted. App-reported
+  outcomes are stored as untrusted: send trusted ones from your server.
+- **Errors and freezes.** Errors BugCapsule reports are linked to their
+  monitoring event, trace and capsule ids. Frames slower than
+  `frozenFrameThreshold` (700 ms) are reported as freezes.
+- **Sessions.** A return within the project's background timeout (30 s by
+  default), for example from an external payment app, continues the same
+  session.
+- **Upload.** Batches are queued on disk (bounded by count, size and age)
+  and uploaded with backoff and jitter. Server answers: 401, 408, 429 and
+  5xx are retried (Retry-After honored, the queue is kept); 403 (project off
+  or kill switch) stops and deletes the queue; 404 (backend without the
+  feature) stops and keeps it; 400, 413 and 422 drop that batch; 507 ends the
+  session's recording. Batches lost to the queue bounds are counted in the
+  `dropped` field of their own session.
+- **Consent before `start()`.** `setConsent` saves the choice at once (at
+  `BugCapsule.init` if called earlier); withdrawing `analytics` deletes the
+  queued data, session and device id even if `start()` never runs.
+
+### Session recording
+
+Recording is off unless the app sets `ExperienceOptions(recordingEnabled:
+true)`, the project enables it, the user granted `recording`, and the session
+is sampled (independently of analytics). Frames are taken from the Flutter
+layer tree at most 2 per second and only when the screen changed, at most
+480 px wide, as JPEG.
+
+Masking happens on the device before encoding: all text, text fields
+(including obscured ones), images (also as `DecorationImage` in box, shape
+and sliver decorations and in `Ink`), platform views (WebView, maps, native
+video), video textures, error widgets and anything inside `BugCapsuleMask` are
+replaced by flat gray boxes. Decorations that cannot paint an image (colors,
+gradients, borders, shadows, including the edge shadow of iOS/macOS page
+transitions) stay visible; a decoration type the SDK does not know is masked
+over its own area. Routes that are offstage or were never shown paint nothing
+and are skipped. If the masks cannot be determined for a frame, the frame is
+dropped. After 10 frames in a row are dropped, the session reports the
+recording as `partial` (or `unsupported_platform` while no frame of the
+session was stored), which the dashboard shows as missing or partial media.
+This state is not final: when frames come out again, the next batch reports
+`recording` again and the frames stored meanwhile are uploaded only after that
+batch, so the server never refuses them. A gap that ends this way is not
+labelled; a session whose frames never recover shows `sdk_unsupported`.
+There is no unmask option.
+
+```dart
+BugCapsuleMask(child: AccountBalanceCard(balance: balance))
+```
+
+Limits to know:
+
+- Text or images drawn with `CustomPaint`/`Canvas`, and images painted
+  through a `ShaderMask` (an `ImageShader`), are not detected as text or
+  images: wrap them in `BugCapsuleMask`.
+- Icons from icon fonts are text and are masked.
+- The keyboard and system dialogs are not in Flutter's layers and are never
+  recorded. Platform views (WebView, maps, video) are replaced by a gray box
+  over their area; on Android, texture-based platform views are in the layer
+  and are masked by that box.
+- `recordingWifiOnly: true` needs `isUnmeteredNetwork` (the SDK has no
+  connectivity dependency); without it recordings wait.
+- JPEG encoding runs in a background isolate with a built-in encoder (no
+  extra dependency, no native code).
+
+### Support matrix
+
+Everything is pure Dart on the Flutter framework (no native code).
+
+| Capability | Android | iOS | macOS | Windows / Linux |
+| --- | --- | --- | --- | --- |
+| Session analytics, screens, taps, gestures, scroll | Implemented; device/emulator unverified | Implemented; host tests with iOS platform behavior; device/simulator unverified | Smoke-tested on desktop | Implemented; unverified |
+| Errors and freezes linked to monitoring | Implemented; device/emulator unverified | Implemented; device/simulator unverified | Host tests only | Implemented; unverified |
+| Session recording (masked frames) | Implemented; device/emulator unverified | Implemented; host tests with Cupertino page transitions; device/simulator unverified | Smoke-tested on desktop | Implemented; unverified |
+| Platform views in recordings | Masked box (unverified on device) | Masked box (unverified on device) | Masked box | Masked box |
+
+"Smoke-tested" means an integration test run on macOS desktop
+(`flutter test integration_test -d macos`) with a real engine, real JPEG
+encoding and a local fake backend: masked frames show the real layout, with
+text and images as gray boxes. It is not a release build and the example app
+in this repository has no macOS runner; the run used a local one. Host tests
+(`flutter test`) cover the rest. Startup, frame
+time, memory and battery overhead have not been measured on phones yet.
+Flutter web is not a target of this SDK; use the BugCapsule web SDK there.
+
+Element keys based on widget types change with obfuscated builds
+(`--obfuscate`): give important controls a `ValueKey<String>` or a Semantics
+`identifier` for keys that stay stable across releases.
+
 ## Bundled service integrations
 
 Firebase, location, Google Maps and Stripe adapters are included in `bug_capsule`.
