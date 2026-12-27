@@ -176,24 +176,23 @@ abstract final class EaPrivacy {
   static final _cardGroup = RegExp('$_cardEsc|\\p{Nd}+', unicode: true);
   static final _startsWithDigit = RegExp(r'^\p{Nd}', unicode: true);
 
-  /// Splits a digit run where the digit script changes (D56 a; the zero's
-  /// code unit differs), per UTF-16 unit as the backend does: an astral
-  /// digit's halves are runs of their own and never pass Luhn.
+  /// Split on script changes by scalar, retaining UTF-16 replacement offsets.
   static List<(int, String)> _scriptRuns(String run) {
-    final out = <(int, StringBuffer)>[];
-    int? zero = -1;
-    for (var i = 0; i < run.length; i++) {
-      final cu = run.codeUnitAt(i);
-      final surrogate = cu >= 0xD800 && cu <= 0xDFFF;
-      final int? z = surrogate ? null : cu - _valueOf(cu);
-      // NaN (a surrogate half) never equals anything.
-      if (z == null || zero == null || z != zero) {
-        out.add((i, StringBuffer()));
+    final out = <(int, String)>[];
+    var zero = -1;
+    var start = 0;
+    var offset = 0;
+    for (final cp in run.runes) {
+      final z = cp - _valueOf(cp);
+      if (z != zero) {
+        if (offset > start) out.add((start, run.substring(start, offset)));
+        start = offset;
+        zero = z;
       }
-      zero = z;
-      out.last.$2.writeCharCode(cu);
+      offset += cp > 0xffff ? 2 : 1;
     }
-    return [for (final (o, b) in out) (o, b.toString())];
+    if (offset > start) out.add((start, run.substring(start)));
+    return out;
   }
 
   /// `[start, end)` spans of card numbers in any spelling (D44, D49, D56 a).

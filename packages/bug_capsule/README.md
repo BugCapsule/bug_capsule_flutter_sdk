@@ -59,13 +59,13 @@ timing, so races and data-dependent bugs come back.
 
 ## Install
 
-Current Flutter SDK release: [0.5.0](https://pub.dev/packages/bug_capsule/versions/0.5.0).
+Flutter SDK 0.6.0 is available as a [GitHub archive](https://github.com/BugCapsule/bug_capsule_flutter_sdk/releases/tag/v0.6.0). Check [pub.dev](https://pub.dev/packages/bug_capsule) for registry availability.
 This release warns when a capturing build has no `BUGCAPSULE_GIT_SHA`, and the
 CLI records a replay whose device cannot reach the replay server as
 `inconclusive` (`transport.unreachable`). Rebuild your app after upgrading.
 
 ```bash
-flutter pub add bug_capsule:^0.5.0
+flutter pub add bug_capsule:^0.6.0
 ```
 
 Everything ships in this one package, with one import:
@@ -464,7 +464,7 @@ More: [docs.bugcapsule.com/monitoring](https://docs.bugcapsule.com/monitoring.ht
 
 ```yaml
 dependencies:
-  bug_capsule: ^0.5.0
+  bug_capsule: ^0.6.0
   bug_capsule_native: ^0.1.2
 ```
 
@@ -780,7 +780,7 @@ continue through reporting without replacing healthy UI. Native process crashes
 cannot display an in-process fallback. Recovery of application state remains the
 app's responsibility.
 
-## Experience Analytics (opt-in, unreleased)
+## Experience Analytics (opt-in)
 
 Product analytics for ordinary sessions (screens, taps, gestures, scrolls,
 navigation, errors, freezes, custom events and outcomes) plus an optional,
@@ -984,7 +984,7 @@ Limits to know:
 
 ### Support matrix
 
-Unreleased. Everything is pure Dart on the Flutter framework (no native code).
+Everything is pure Dart on the Flutter framework (no native code).
 
 | Capability | Android | iOS | macOS | Windows / Linux |
 | --- | --- | --- | --- | --- |
