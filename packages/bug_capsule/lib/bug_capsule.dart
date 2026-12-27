@@ -21,3 +21,15 @@ export 'src/integrations/storage.dart';
 export 'src/integrations/web_socket.dart';
 
 export 'src/integrations/screenshots.dart';
+
+// Experience Analytics (opt-in, off by default).
+export 'src/experience/experience.dart'
+    show
+        BugCapsuleExperience,
+        BugCapsuleMask,
+        ExperienceNetworkCheck,
+        ExperienceOptions,
+        ExperienceScreenNameMapper,
+        ExperienceState,
+        ExperienceStatus,
+        OutcomeStatus;

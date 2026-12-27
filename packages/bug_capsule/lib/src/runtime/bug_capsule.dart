@@ -18,6 +18,8 @@ import 'backend.dart';
 import 'binding.dart';
 import 'config.dart';
 import 'error_fallback.dart';
+import '../experience/store.dart' show ExperienceStore;
+import 'experience_link.dart';
 import 'connection_token.dart';
 import 'consent.dart';
 import 'emergency/contract.dart' show EmergencyDecision;
@@ -392,7 +394,7 @@ abstract final class BugCapsule {
     Map<String, Object?>? contexts,
   }) {
     final hub = _rt?.hub;
-    return hub?.capture(
+    final id = hub?.capture(
       hub.prepareException(
         error,
         stackTrace ?? StackTrace.current,
@@ -404,6 +406,8 @@ abstract final class BugCapsule {
         contexts: contexts,
       ),
     );
+    _rt?._experienceError(id, null, true, 'exception');
+    return id;
   }
 
   /// Sends a message event (with the current stack when `attachStacktrace`).
@@ -723,6 +727,9 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
 
   /// Monitoring; null when off, before setup and during replay.
   MonitoringHub? hub;
+
+  /// Experience Analytics, while `BugCapsuleExperience` is started.
+  ExperienceHooks? experience;
 
   @override
   final BugCapsuleConfig config;
@@ -1103,6 +1110,13 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
         return;
       }
     }
+    // Experience Analytics (opt-in) reads the runtime through this view; it
+    // stays inert until `BugCapsuleExperience.start`.
+    ExperienceLink.runtime = _ExperienceView(this);
+    final eaReady = ExperienceLink.onRuntimeReady;
+    ExperienceLink.onRuntimeReady = null;
+    _guard(() => eaReady?.call());
+    unawaited(_loadExperienceConsent());
     if (_patchPreparationFailure != null) {
       // Futures cannot be cancelled. Even if preparation completes later, do
       // not record a session whose patch identity was unknown at startup.
@@ -1774,6 +1788,7 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
       _guard(() => _journal?.flush());
     }
     _guard(() => hub?.onLifecycle(state));
+    _guard(() => experience?.onLifecycle(state));
     final controller = remote;
     if (controller == null || _collectionStopped) return;
     if (state == AppLifecycleState.resumed) {
@@ -1806,6 +1821,48 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
       monitoring: prepared?.monitoringInfo(),
     );
     if (prepared != null) h!.submit(prepared, capsule: capsule);
+    if (experience != null &&
+        (!_canExpando(error) || _experienceReported[error] != true)) {
+      if (_canExpando(error)) _experienceReported[error] = true;
+      _experienceError(
+        prepared == null || prepared.sampledOut ? null : prepared.event.eventId,
+        capsule,
+        mechanism.handled,
+        // As the other SDKs: an error the app did not catch is `uncaught`.
+        mechanism.handled ? 'exception' : 'uncaught',
+      );
+    }
+  }
+
+  Future<void> _loadExperienceConsent() async {
+    try {
+      final root = await _storageRootOrNull();
+      if (root == null) return;
+      final saved = await ExperienceStore.readConsent(root);
+      ExperienceLink.savedConsent ??= saved;
+    } catch (_) {}
+  }
+
+  /// Errors already given to Experience Analytics.
+  final Expando<bool> _experienceReported = Expando();
+
+  void _experienceError(
+    String? eventId,
+    Future<String?>? capsule,
+    bool handled,
+    String kind,
+  ) {
+    final ea = experience;
+    if (ea == null) return;
+    _guard(
+      () => ea.onError(
+        eventId: eventId,
+        traceId: Scope.current.activeSpan?.traceId,
+        capsule: capsule,
+        handled: handled,
+        kind: kind,
+      ),
+    );
   }
 
   static bool _canExpando(Object o) =>
@@ -2163,6 +2220,7 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     _maxCapsuleBytes = next.maxCapsuleBytes;
     _applyInteractionPolicy(next);
     _guard(() => hub?.onRemoteConfig(next));
+    _guard(() => experience?.onRemoteConfig());
     if (!next.enabled) {
       _disableCapture();
       return;
@@ -2339,6 +2397,7 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
       );
     }
     if (enabled) return;
+    _guard(() => experience?.onCollectionDisabled());
     if (!_collectionStopped) {
       _collectionStopped = true;
       final wasRecording = _recording;
@@ -2370,6 +2429,11 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
       await hub?.purge();
     } catch (_) {}
     await _deleteCollected(await _storageRootOrNull());
+    // After the files are gone, so the session Experience Analytics starts
+    // afresh is not deleted with them.
+    try {
+      await experience?.onLocalDataCleared();
+    } catch (_) {}
     final recorder = _recorder;
     if (!_recording || recorder == null) return;
     final epoch = _captureEpoch;
@@ -2702,6 +2766,17 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
 
   Future<void> dispose() async {
     _disposed = true;
+    final ea = experience;
+    experience = null;
+    try {
+      await ea?.dispose();
+    } catch (_) {}
+    if (ExperienceLink.runtime case _ExperienceView(
+      :final rt,
+    ) when identical(rt, this)) {
+      ExperienceLink.runtime = null;
+      ExperienceLink.savedConsent = null;
+    }
     final h = hub;
     hub = null;
     // Disposing is not a crash, but the journal stays like at a normal exit.
@@ -2726,6 +2801,72 @@ class _Runtime with WidgetsBindingObserver implements InteractionSession {
     await _outbox?.close();
     _transport?.close();
   }
+}
+
+/// The runtime as Experience Analytics sees it (experience_link.dart).
+class _ExperienceView implements ExperienceRuntime {
+  _ExperienceView(this.rt);
+  final _Runtime rt;
+
+  @override
+  BugCapsuleConfig get config => rt.config;
+  @override
+  BugCapsuleBackendConfig? get backend => rt._backend;
+  @override
+  Future<Directory?> storageRoot() => rt._storageRootOrNull();
+  @override
+  RemoteConfigController? get remote => rt.remote;
+  @override
+  bool get collecting =>
+      !rt._disposed &&
+      rt.engine == null &&
+      rt.config.enabled &&
+      rt._consent &&
+      !rt._collectionStopped;
+  @override
+  String get sdkVersion => _sdkVersion;
+  @override
+  String? get release {
+    final h = rt.hub;
+    if (h != null) return h.release;
+    final r = rt.config.monitoring.release;
+    if (r != null) return r;
+    final id = rt.config.appId ?? rt.config.appName;
+    final version = '${rt.config.appVersion}+${rt.config.appBuild}';
+    return id == null ? version : '$id@$version';
+  }
+
+  @override
+  String get environment =>
+      rt.hub?.environment ??
+      rt.config.monitoring.environment ??
+      switch (rt.config.mode) {
+        CaptureMode.production => 'production',
+        CaptureMode.qa => 'qa',
+        CaptureMode.debug => 'development',
+      };
+  @override
+  String? get monitoringSid => rt.hub?.sessionId;
+  @override
+  String? get traceId => Scope.current.activeSpan?.traceId;
+  @override
+  String get captureDecision {
+    if (rt.engine != null) return 'replaying';
+    if (!rt.config.enabled || rt._collectionStopped || rt._killed) {
+      return 'disabled';
+    }
+    if (rt._recording) return 'scheduled';
+    return rt.config.mode == CaptureMode.production
+        ? 'sampled_out'
+        : 'not_recording';
+  }
+
+  @override
+  Redactor get redactor => rt._redactor;
+  @override
+  ExperienceHooks? get hooks => rt.experience;
+  @override
+  set hooks(ExperienceHooks? value) => rt.experience = value;
 }
 
 /// Notes the first error event the backend accepted (connection

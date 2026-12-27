@@ -1,0 +1,10 @@
+
+# Exact synthetic inputs for Experience Analytics privacy and redaction tests.
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/experience/engine_test.dart:generic-api-key:766
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/experience/engine_test.dart:generic-api-key:778
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/experience/engine_test.dart:generic-api-key:780
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/experience/widgets_test.dart:generic-api-key:318
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/experience/fixes_test.dart:stripe-access-token:132
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/fixtures/experience/privacy-vectors.json:stripe-access-token:280
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/fixtures/experience/privacy-vectors.json:stripe-access-token:487
+1565f12c871db023ae8b7f7548807d874a26c053:packages/bug_capsule/test/fixtures/experience/privacy-vectors.json:generic-api-key:4829

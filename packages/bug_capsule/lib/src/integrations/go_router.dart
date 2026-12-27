@@ -18,6 +18,7 @@
 library;
 
 import 'package:go_router/go_router.dart';
+import '../runtime/experience_link.dart';
 import '../runtime/monitoring/hub.dart';
 import '../runtime/runtime.dart';
 
@@ -30,6 +31,10 @@ class BugCapsuleGoRouter extends BugCapsuleIntegration {
 
   GoRouter? _router;
   BugCapsuleSession? _session;
+
+  /// Recent route patterns, to tell a return (`back`) from a `push` for
+  /// Experience Analytics (GoRouter does not say which it was).
+  final List<String> _patterns = [];
   String? _restoredLocation;
   String? _lastLocation;
   bool _sawExtra = false;
@@ -48,6 +53,9 @@ class BugCapsuleGoRouter extends BugCapsuleIntegration {
     _router?.routerDelegate.removeListener(_onRouteChanged);
     _router = router;
     router.routerDelegate.addListener(_onRouteChanged);
+    // EA-58e: screens come from this router, not from navigator observers
+    // on its shell branches (which see relative page names).
+    ExperienceLink.routerOwnsScreens = true;
   }
 
   void _onRouteChanged() {
@@ -57,6 +65,21 @@ class BugCapsuleGoRouter extends BugCapsuleIntegration {
     if (location == _lastLocation) return;
     _lastLocation = location;
     if (config.extra != null) _sawExtra = true;
+    // Experience Analytics screen visits: the route pattern, never the
+    // location.
+    final pattern = config.fullPath.isNotEmpty
+        ? config.fullPath
+        : config.uri.path;
+    final back =
+        _patterns.length >= 2 && _patterns[_patterns.length - 2] == pattern;
+    if (back) {
+      _patterns.removeLast();
+    } else {
+      _patterns.add(pattern);
+      if (_patterns.length > 50) _patterns.removeAt(0);
+    }
+    ExperienceLink.routerScreen = pattern;
+    ExperienceLink.route(pattern, back ? 'back' : 'push');
     final session = _session;
     final hub = MonitoringHub.current;
     if (hub != null && session?.replay == null) {

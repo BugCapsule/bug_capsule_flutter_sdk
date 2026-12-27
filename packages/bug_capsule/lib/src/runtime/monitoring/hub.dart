@@ -228,6 +228,10 @@ class MonitoringHub implements TransactionSink {
       (_remote?.monitoringEnabled ?? true) && (_remote?.enabled ?? true);
 
   String? get lastEventId => _lastEventId;
+
+  /// The current release-health session id (Experience Analytics links its
+  /// sessions to it); null without session tracking.
+  String? get sessionId => _sessions?.sessionId;
   bool get inForeground => _inForeground;
 
   // ------------------------------------------------------------------ setup

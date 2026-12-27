@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../core/core.dart' show CrashJournals, EnvelopeResponse;
 import 'config.dart';
 import 'remote_config.dart';
+import '../experience/store.dart' show ExperienceStore;
 import 'storage_root.dart';
 
 enum UploadStatus { uploaded, rejected, retryLater }
@@ -321,6 +322,8 @@ class CapsuleStore {
     try {
       CrashJournals.sweep(root);
     } catch (_) {}
+    // Experience Analytics queues and state (its consent choice stays).
+    await ExperienceStore.clearCollected(root);
     for (final name in const [
       'remote_config.json',
       'install_id',
